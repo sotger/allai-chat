@@ -31,6 +31,7 @@ export function normalizePreferences(raw: Partial<Preferences> | undefined, fall
     historyBackfillEnabled: raw?.historyBackfillEnabled === true,
     syncFolder: typeof raw?.syncFolder === 'string' ? raw.syncFolder.trim() : '',
     syncEnabled: raw?.syncEnabled === true,
-    fullDiskAccessNoticeHidden: raw?.fullDiskAccessNoticeHidden === true
+    fullDiskAccessNoticeHidden: raw?.fullDiskAccessNoticeHidden === true,
+    relayProvenance: raw?.relayProvenance !== false
   };
 }

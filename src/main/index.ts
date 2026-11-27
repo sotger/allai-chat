@@ -17,9 +17,10 @@ import fs from 'node:fs';
 import { execFile } from 'node:child_process';
 import { v4 as uuid } from 'uuid';
 
-import { IPC_CHANNELS, type AddTabInput, type BrowserSignInOptions, type CookieFilePick, type DownloadRecord, type GoogleVaultState, type MenuAction, type PermissionStatus, type SafariCookieAccess } from '@shared/ipc';
+import { IPC_CHANNELS, type AddTabInput, type BrowserSignInOptions, type ClipKind, type CookieFilePick, type DownloadRecord, type GoogleVaultState, type MenuAction, type PermissionStatus, type SafariCookieAccess } from '@shared/ipc';
 import { COOKIE_TEXT_MAX_BYTES } from '@shared/cookies';
 import { isDownloadableMediaUrl } from '@shared/media';
+import { composeRelayText } from '@shared/snippets';
 import { getProviderConfig } from '@shared/providers';
 import { createServiceTab } from '@shared/tabs';
 import type { AppState, Preferences, ServiceTab } from '@shared/types';
@@ -35,6 +36,8 @@ import { isGoogleAuthCookieName } from '@shared/google-auth';
 import { getPreferences, isDarkTheme, loadPreferences, savePreferences } from './preferences';
 import { contentsForTab, findInTab, openSearchResult, searchTabs, stopAllFind } from './search';
 import { broadcastPrompt } from './broadcast';
+import { LiveClips } from './live-clips';
+import { SnippetStore } from './snippets';
 import { checkForUpdates, initAutoUpdater, RELEASES_URL } from './updater';
 import { HistoryBackfill } from './history/backfill';
 import { capturePage, harvestTitles, titleEntry, toHistoryEntry } from './history/capture';
@@ -82,7 +85,11 @@ if (process.env.ALLAI_USER_DATA_DIR) {
   app.setPath('userData', path.resolve(process.env.ALLAI_USER_DATA_DIR));
 }
 
-app.setName('ALLAI-CHAT');
+// 2.0 branch: the beta is a separate application. Its name decides the userData
+// folder ("Application Support/ALLAI-CHAT 2.0"), so launching it never touches
+// the 1.x profile, its logins or its Full Disk Access grant. 1.x keeps the plain
+// name — this one line is the only intentional difference between the branches.
+app.setName('ALLAI-CHAT 2.0');
 app.userAgentFallback = chromeUserAgent;
 
 const ISSUES_URL = 'https://github.com/sotger/allai-chat/issues';
@@ -94,6 +101,12 @@ const downloadManager = new DownloadManager(
   () => getPreferences().downloadDirectory,
   (downloads) => broadcastDownloads(downloads)
 );
+
+// ── Clips (2.0) ──────────────────────────────────────────────────────
+// Saved text lives in userData and never leaves the machine; live clips are
+// in-memory, because a capture outliving its session would be meaningless.
+const snippetStore = new SnippetStore();
+const liveClips = new LiveClips();
 
 // ── Local history index ──────────────────────────────────────────────
 // Conversations visited in any tab are captured on navigation and indexed
@@ -438,6 +451,8 @@ function removeTab(tabId: string): void {
   // wiped below; keeping them would produce search hits that cannot open.
   historyReconciler.noteTabRemoved(tabId);
   void historyStore.removeTab(tabId);
+  // A capture belongs to the page that produced it; a closed tab leaves none.
+  liveClips.clearForTab(tabId);
 
   // The tab owned its own isolated profile — wipe it so credentials don't
   // linger on disk once the tab is gone.
@@ -1519,6 +1534,55 @@ function wireWebContents(contents: Electron.WebContents): void {
       menu.append(new MenuItem({ role: 'copy' }));
     }
 
+    // Relay, snippets and live capture (2.0). The selected text arrives in the
+    // context-menu event itself, so none of this touches the guest preload.
+    const contextTab = tabForContents(contents);
+    const selection = params.selectionText.trim().slice(0, CLIP_TEXT_MAX);
+    if (contextTab && selection && !params.isEditable) {
+      const others = state.tabs.filter(tab => tab.id !== contextTab.id);
+      if (others.length > 0) {
+        menu.append(new MenuItem({
+          label: 'Send selection to',
+          submenu: Menu.buildFromTemplate([
+            ...others.map(tab => ({
+              label: tab.label,
+              click: () => { void relayIntoService(tab.id, selection, contextTab.label); }
+            })),
+            { type: 'separator' as const },
+            {
+              label: 'All services',
+              click: () => { void relayIntoEveryService(selection, contextTab.label); }
+            }
+          ])
+        }));
+      }
+      menu.append(new MenuItem({
+        label: 'Save selection as snippet',
+        click: () => {
+          const saved = snippetStore.add(selection, contextTab.label);
+          notify(saved ? `Saved “${saved.title}” to Snippets.` : 'Nothing to save.');
+        }
+      }));
+    }
+
+    if (contextTab) {
+      menu.append(new MenuItem({ type: 'separator' }));
+      menu.append(new MenuItem({
+        label: 'Capture the next answer as a clip',
+        enabled: !liveClips.isCapturing(contextTab.id),
+        click: () => startLiveClipFor(contextTab)
+      }));
+      menu.append(new MenuItem({
+        label: 'Include the source label (“From …”)',
+        type: 'checkbox',
+        checked: getPreferences().relayProvenance,
+        click: () => {
+          const next = savePreferences({ relayProvenance: !getPreferences().relayProvenance });
+          broadcastPreferences(next);
+        }
+      }));
+    }
+
     if (menu.items.length > 0) menu.append(new MenuItem({ type: 'separator' }));
     menu.append(new MenuItem({
       label: 'Back',
@@ -1539,6 +1603,116 @@ function wireWebContents(contents: Electron.WebContents): void {
 
     const win = BrowserWindow.fromWebContents(contents);
     menu.popup({ window: win ?? mainWindow });
+  });
+}
+
+// ── Clips: relay, snippets, live capture (2.0) ───────────────────────
+/** A relayed answer is a prompt, not an archive; keep it to a sane size. */
+const CLIP_TEXT_MAX = 60_000;
+
+function notify(message: string): void {
+  sendToRenderer(IPC_CHANNELS.notice, message);
+}
+
+/**
+ * Puts text into one service's composer without sending it.
+ *
+ * This deliberately reuses the same native `insertText` path the broadcast
+ * feature uses: if a service accepts a broadcast it accepts a relay, and there
+ * is no second copy of the composer heuristics to rot when a site changes.
+ */
+async function relayIntoService(tabId: string, text: string, sourceLabel?: string): Promise<boolean> {
+  const target = state.tabs.find(tab => tab.id === tabId);
+  if (!target) return false;
+  const body = composeRelayText(text.slice(0, CLIP_TEXT_MAX), sourceLabel, getPreferences().relayProvenance);
+  if (!body) return false;
+  const [result] = await broadcastPrompt(state.tabs, body, false, [target.id], false);
+  if (!result?.ok) notify(`${target.label}: ${result?.reason ?? 'the message box was not found'}`);
+  return Boolean(result?.ok);
+}
+
+async function relayIntoEveryService(text: string, sourceLabel?: string): Promise<void> {
+  // Sequential on purpose: each insert focuses a page, and firing them all at
+  // once is what makes some sites drop the native input event.
+  let sent = 0;
+  for (const tab of state.tabs) {
+    if (await relayIntoService(tab.id, text, sourceLabel)) sent += 1;
+  }
+  notify(`Pasted the selection into ${sent} of ${state.tabs.length} service${state.tabs.length === 1 ? '' : 's'}.`);
+}
+
+/**
+ * "Click, then choose the service": the target picker is a native menu, so the
+ * renderer needs no service list of its own and the action stays one click.
+ */
+function showClipTargetMenu(kind: ClipKind, id: string): void {
+  const clip = kind === 'live' ? liveClips.get(id) : undefined;
+  const snippet = kind === 'snippet' ? snippetStore.get(id) : undefined;
+  const text = (clip?.text || snippet?.text || '').trim();
+  if (!text) {
+    notify('That clip has no text yet. Use “Take it now” first.');
+    return;
+  }
+  const source = clip?.tabLabel ?? snippet?.source;
+
+  const template: MenuItemConstructorOptions[] = state.tabs.map(tab => ({
+    label: tab.label,
+    click: () => {
+      void relayIntoService(tab.id, text, source).then((ok) => {
+        if (!ok) return;
+        notify(`Pasted the clip into ${tab.label}.`);
+        if (kind === 'live') liveClips.dismiss(id);
+      });
+    }
+  }));
+
+  if (template.length === 0) template.push({ label: 'No services are open', enabled: false });
+  template.push({ type: 'separator' });
+  template.push({
+    label: 'Copy to clipboard',
+    click: () => {
+      clipboard.writeText(text);
+      notify('Clip copied.');
+    }
+  });
+
+  if (kind === 'live') {
+    template.push({
+      label: 'Save as a snippet',
+      click: () => {
+        const saved = snippetStore.add(text, source);
+        if (!saved) {
+          notify('Nothing to save.');
+          return;
+        }
+        liveClips.dismiss(id);
+        notify('Clip saved to Snippets.');
+      }
+    });
+  } else {
+    template.push({ label: 'Delete snippet', click: () => { snippetStore.remove(id); } });
+  }
+
+  Menu.buildFromTemplate(template).popup({ window: mainWindow });
+}
+
+/** "Wait for the answer that is coming", shared by the page and tab menus. */
+function startLiveClipFor(tab: ServiceTab): void {
+  const contents = contentsForTab(tab);
+  if (!contents) {
+    notify(`${tab.label} is not loaded yet.`);
+    return;
+  }
+  void liveClips.start(tab, contents).then((clip) => {
+    if ('error' in clip) {
+      notify(clip.error === 'busy'
+        ? `Already capturing ${tab.label}.`
+        : clip.error === 'limit'
+          ? 'Too many captures at once — finish or dismiss one first.'
+          : `Could not read ${tab.label}.`);
+      return;
+    }
+    notify(`Waiting for ${tab.label} to finish its answer…`);
   });
 }
 
@@ -1624,6 +1798,7 @@ function rebuildMenu(): void {
     { label: 'Find in Service…', accelerator: 'CmdOrCtrl+F', click: () => sendMenuAction('find') },
     { label: 'Find in All Services…', accelerator: 'CmdOrCtrl+Shift+F', click: () => sendMenuAction('find-all') },
     { label: 'Unindexed Conversations', accelerator: 'CmdOrCtrl+Shift+U', click: () => sendMenuAction('queue') },
+    { label: 'Clips', accelerator: 'CmdOrCtrl+Shift+L', click: () => sendMenuAction('clips') },
     { label: 'Send Prompt to All Services…', accelerator: 'CmdOrCtrl+Shift+Enter', click: () => sendMenuAction('broadcast') },
     { type: 'separator' },
     { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => sendMenuAction('downloads') },
@@ -2085,6 +2260,47 @@ function wireIpc(): void {
     if (getPreferences().syncEnabled) historySync?.schedule(1000);
   });
 
+  ipcMain.handle(IPC_CHANNELS.getSnippets, () => snippetStore.list());
+  ipcMain.handle(IPC_CHANNELS.addSnippet, (_event, text: string, source?: string) => {
+    return snippetStore.add(String(text ?? ''), source) ?? null;
+  });
+  ipcMain.handle(IPC_CHANNELS.deleteSnippet, (_event, id: string) => snippetStore.remove(id));
+  ipcMain.handle(IPC_CHANNELS.getLiveClips, () => liveClips.list());
+  ipcMain.handle(IPC_CHANNELS.startLiveClip, async (_event, tabId: string) => {
+    const tab = state.tabs.find(item => item.id === tabId);
+    const contents = tab ? contentsForTab(tab) : undefined;
+    if (!tab || !contents) {
+      notify('That service is not loaded yet.');
+      return null;
+    }
+    const clip = await liveClips.start(tab, contents);
+    if ('error' in clip) {
+      notify(clip.error === 'busy'
+        ? `Already capturing ${tab.label}.`
+        : clip.error === 'limit'
+          ? 'Too many captures at once — finish or dismiss one first.'
+          : `Could not read ${tab.label}.`);
+      return null;
+    }
+    notify(`Waiting for ${tab.label} to finish its answer…`);
+    return clip;
+  });
+  ipcMain.handle(IPC_CHANNELS.takeLiveClipNow, async (_event, id: string) => {
+    const clip = liveClips.get(id);
+    const tab = clip ? state.tabs.find(item => item.id === clip.tabId) : undefined;
+    return (await liveClips.takeNow(id, tab ? contentsForTab(tab) : undefined)) ?? null;
+  });
+  ipcMain.handle(IPC_CHANNELS.dismissLiveClip, (_event, id: string) => { liveClips.dismiss(id); });
+  ipcMain.handle(IPC_CHANNELS.saveLiveClip, (_event, id: string) => {
+    const clip = liveClips.get(id);
+    if (!clip?.text) return null;
+    const saved = snippetStore.add(clip.text, clip.tabLabel) ?? null;
+    if (saved) liveClips.dismiss(id);
+    return saved;
+  });
+  ipcMain.handle(IPC_CHANNELS.chooseClipTarget, (_event, kind: ClipKind, id: string) => {
+    showClipTargetMenu(kind, id);
+  });
   ipcMain.handle(IPC_CHANNELS.getDownloads, () => downloadManager.list());
   ipcMain.handle(IPC_CHANNELS.cancelDownload, (_event, id: string) => downloadManager.cancel(id));
   ipcMain.handle(IPC_CHANNELS.showDownload, (_event, id: string) => downloadManager.showInFolder(id));
@@ -2103,7 +2319,7 @@ function createMainWindow(): BrowserWindow {
     y: savedBounds.y,
     minWidth: 900,
     minHeight: 600,
-    title: 'ALLAI-CHAT',
+    title: app.getName(),
     backgroundColor: isDarkTheme() ? '#0a0e13' : '#f5f7fa',
     autoHideMenuBar: false,
     opacity: shotMode ? 0 : 1,
@@ -2177,14 +2393,21 @@ function activateApp(): void {
   focusMainWindow();
   app.dock?.show();
   void new Promise<void>((resolve) => {
-    execFile('/usr/bin/osascript', ['-e', 'tell application id "com.allaichat.app" to activate'], () => resolve());
+    // The bundle id is per build line (the 2.0 beta uses its own), so fall back
+    // to the app name: either way this only pulls the window forward, and a
+    // failure here is never fatal.
+    execFile('/usr/bin/osascript', ['-e', 'tell application id "com.allaichat.app" to activate'], (error) => {
+      if (!error) return resolve();
+      execFile('/usr/bin/osascript', ['-e', `tell application "${app.getName()}" to activate`], () => resolve());
+    });
   });
 }
 
 // ── App lifecycle ────────────────────────────────────────────────────
 app.whenReady().then(() => {
   app.setAboutPanelOptions({
-    applicationName: 'ALLAI-CHAT',
+    // Follows productName, so the 2.0 beta shows its own name next to 1.x.
+    applicationName: app.getName(),
     applicationVersion: app.getVersion(),
     version: `Electron ${process.versions.electron}`,
     credits: 'All your AI chats in one app',
@@ -2194,6 +2417,9 @@ app.whenReady().then(() => {
   migrateLegacyData();
   loadPreferences();
   loadState();
+  snippetStore.load();
+  snippetStore.setOnChange((snippets) => sendToRenderer(IPC_CHANNELS.snippetsChanged, snippets));
+  liveClips.setOnChange((clips) => sendToRenderer(IPC_CHANNELS.liveClipsChanged, clips));
   void historyStore.load();
   historySync!.init();
   historySync!.start();
@@ -2234,6 +2460,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
+  liveClips.dispose();
   historyReconciler.stop();
   historyBackfill.stop();
   historySync?.stop();

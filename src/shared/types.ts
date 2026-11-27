@@ -115,4 +115,10 @@ export interface Preferences {
    * grant, which the Safari browser handoff needs to read cookies.
    */
   fullDiskAccessNoticeHidden: boolean;
+  /**
+   * Prefix text sent to another service with the service it came from
+   * ("From ChatGPT:"). Keeps a relayed answer honest, and is on by default;
+   * switching it off sends the bare text.
+   */
+  relayProvenance: boolean;
 }

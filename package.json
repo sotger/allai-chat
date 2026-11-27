@@ -1,6 +1,6 @@
 {
   "name": "allai-chat",
-  "version": "1.9.2",
+  "version": "2.0.0-beta.1",
   "private": true,
   "description": "All your AI chats in one app: vertical tabs, isolated sessions per service",
   "author": "sotger",
@@ -27,10 +27,10 @@
     "test": "vitest run",
     "pack": "electron-vite build && electron-builder --dir",
     "dist": "electron-vite build && electron-builder",
-    "dist:mac": "node scripts/generate-icon.mjs && electron-vite build && electron-builder --mac",
-    "dist:mac:all": "node scripts/generate-icon.mjs && electron-vite build && electron-builder --mac --x64 --arm64",
-    "dist:win": "node scripts/generate-icon.mjs && electron-vite build && electron-builder --win",
-    "dist:linux": "node scripts/generate-icon.mjs && electron-vite build && electron-builder --linux",
+    "dist:mac": "node scripts/generate-icon.mjs --beta && electron-vite build && electron-builder --mac",
+    "dist:mac:all": "node scripts/generate-icon.mjs --beta && electron-vite build && electron-builder --mac --x64 --arm64",
+    "dist:win": "node scripts/generate-icon.mjs --beta && electron-vite build && electron-builder --win",
+    "dist:linux": "node scripts/generate-icon.mjs --beta && electron-vite build && electron-builder --linux",
     "install:mac": "node scripts/install-mac.mjs",
     "release:mac": "npm version patch --no-git-tag-version && npm run install:mac"
   },
@@ -55,8 +55,8 @@
     "vitest": "^5.0.5"
   },
   "build": {
-    "appId": "com.allaichat.app",
-    "productName": "ALLAI-CHAT",
+    "appId": "com.allaichat.app.beta",
+    "productName": "ALLAI-CHAT 2.0",
     "directories": {
       "output": "dist-electron",
       "buildResources": "build-resources"
@@ -70,10 +70,10 @@
       "out/preload/webview.cjs"
     ],
     "afterPack": "scripts/after-pack.cjs",
-    "artifactName": "${productName}-${version}-${arch}.${ext}",
+    "artifactName": "ALLAI-CHAT-${version}-${arch}.${ext}",
     "mac": {
       "category": "public.app-category.productivity",
-      "icon": "build-resources/icon.png",
+      "icon": "build-resources/icon-beta.png",
       "minimumSystemVersion": "13.0",
       "target": [
         {
@@ -89,10 +89,10 @@
     },
     "dmg": {
       "title": "${productName} ${version}",
-      "icon": "build-resources/icon.png"
+      "icon": "build-resources/icon-beta.png"
     },
     "win": {
-      "icon": "build-resources/icon.png",
+      "icon": "build-resources/icon-beta.png",
       "target": [
         {
           "target": "nsis",
@@ -109,7 +109,7 @@
       "deleteAppDataOnUninstall": false
     },
     "linux": {
-      "icon": "build-resources/icon.png",
+      "icon": "build-resources/icon-beta.png",
       "category": "Utility",
       "maintainer": "sotger",
       "target": [

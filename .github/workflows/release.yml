@@ -73,3 +73,9 @@ jobs:
         with:
           files: artifacts/*
           generate_release_notes: true
+          # A tag with a dash (`v2.0.0-beta.1`) publishes a pre-release. GitHub's
+          # `releases/latest` skips those, and the macOS fallback updater plus
+          # electron-updater both query exactly that endpoint, so 1.x installs
+          # never see a beta. Without this line a beta tag would become `latest`
+          # and ship to everyone.
+          prerelease: ${{ contains(github.ref_name, '-') }}

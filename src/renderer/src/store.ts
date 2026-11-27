@@ -5,6 +5,8 @@ import type {
   HistoryReport,
   HistoryStats
 } from '@shared/history';
+import type { LiveClip } from '@shared/live-capture';
+import type { Snippet } from '@shared/snippets';
 import type { SyncStatus } from '@shared/sync';
 import type { AppState, Preferences, ServiceTab } from '@shared/types';
 import { create } from 'zustand';
@@ -38,7 +40,8 @@ export function defaultPreferences(): Preferences {
     historyBackfillEnabled: false,
     syncFolder: '',
     syncEnabled: false,
-    fullDiskAccessNoticeHidden: false
+    fullDiskAccessNoticeHidden: false,
+    relayProvenance: true
   };
 }
 
@@ -55,6 +58,19 @@ function initialQueueOpen(): boolean {
     return localStorage.getItem('allai.queue-open') !== '0';
   } catch {
     return true;
+  }
+}
+
+/** The right panel holds two views: the index queue and the clips (2.0). */
+export type RightPanelTab = 'queue' | 'clips';
+
+const PANEL_TAB_KEY = 'allai.panel-tab';
+
+function initialPanelTab(): RightPanelTab {
+  try {
+    return localStorage.getItem(PANEL_TAB_KEY) === 'clips' ? 'clips' : 'queue';
+  } catch {
+    return 'queue';
   }
 }
 
@@ -83,6 +99,9 @@ interface AppStore {
   historyQueue: HistoryQueueSnapshot | null;
   syncStatus: SyncStatus | null;
   queueOpen: boolean;
+  panelTab: RightPanelTab;
+  snippets: Snippet[];
+  liveClips: LiveClip[];
   indexConfirmOpen: boolean;
   historyReport: HistoryReport | null;
 
@@ -117,6 +136,13 @@ interface AppStore {
   importHistory: () => Promise<void>;
   setQueueOpen: (open: boolean) => void;
   toggleQueue: () => void;
+  setPanelTab: (tab: RightPanelTab) => void;
+  /** Show the right panel with a specific view in front. */
+  openPanel: (tab: RightPanelTab) => void;
+  setSnippets: (snippets: Snippet[]) => void;
+  setLiveClips: (clips: LiveClip[]) => void;
+  refreshSnippets: () => Promise<void>;
+  refreshLiveClips: () => Promise<void>;
   setIndexConfirmOpen: (open: boolean) => void;
   setHistoryReport: (report: HistoryReport | null) => void;
   refreshHistoryStats: () => Promise<void>;
@@ -170,21 +196,26 @@ export const useAppStore = create<AppStore>((set, get) => ({
   historyQueue: null,
   syncStatus: null,
   queueOpen: initialQueueOpen(),
+  panelTab: initialPanelTab(),
+  snippets: [],
+  liveClips: [],
   indexConfirmOpen: false,
   historyReport: null,
 
   bootstrap: async () => {
-    const [state, preferences, downloads, historyStats, historyProgress, historyQueue, syncStatus] = await Promise.all([
+    const [state, preferences, downloads, historyStats, historyProgress, historyQueue, syncStatus, snippets, liveClips] = await Promise.all([
       window.allai.getState(),
       window.allai.getPreferences(),
       window.allai.getDownloads(),
       window.allai.getHistoryStats(),
       window.allai.getHistoryProgress(),
       window.allai.getHistoryQueue(),
-      window.allai.getSyncStatus()
+      window.allai.getSyncStatus(),
+      window.allai.getSnippets(),
+      window.allai.getLiveClips()
     ]);
     get().applyState(state);
-    set({ preferences, downloads, historyStats, historyProgress, historyQueue, syncStatus, isReady: true });
+    set({ preferences, downloads, historyStats, historyProgress, historyQueue, syncStatus, snippets, liveClips, isReady: true });
   },
 
   applyState: (state) => {
@@ -272,6 +303,26 @@ export const useAppStore = create<AppStore>((set, get) => ({
     set({ queueOpen: open });
   },
   toggleQueue: () => get().setQueueOpen(!get().queueOpen),
+  setPanelTab: (panelTab) => {
+    try { localStorage.setItem(PANEL_TAB_KEY, panelTab); } catch { /* ignore */ }
+    set({ panelTab });
+  },
+  openPanel: (tab) => {
+    get().setPanelTab(tab);
+    get().setQueueOpen(true);
+  },
+  setSnippets: (snippets) => set({ snippets }),
+  setLiveClips: (liveClips) => set({ liveClips }),
+
+  refreshSnippets: async () => {
+    const snippets = await window.allai.getSnippets();
+    set({ snippets });
+  },
+
+  refreshLiveClips: async () => {
+    const liveClips = await window.allai.getLiveClips();
+    set({ liveClips });
+  },
   setIndexConfirmOpen: (indexConfirmOpen) => set({ indexConfirmOpen }),
   setHistoryReport: (historyReport) => set({ historyReport }),
 

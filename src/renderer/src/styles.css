@@ -2478,3 +2478,179 @@ button {
   color: var(--text-dim);
   border: 1px solid var(--border);
 }
+
+/* ── Clips panel (2.0) ────────────────────────────────────────────────
+   The right panel hosts two views, so its header is a tab strip. The live
+   cards are the only place in the app that animates on purpose: a pulsing dot
+   means "the model is still writing", and the pulse *stopping* is what tells
+   the user the clip is ready. Ready cards are deliberately still. */
+.panel-tabs {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
+.panel-tab {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: calc(12px * var(--ui-scale));
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.panel-tab:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.panel-tab.active {
+  border-color: var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+}
+
+.queue-badge.live {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.clips-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.clips-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 10px 8px;
+}
+
+.clip-group-head {
+  cursor: default;
+}
+
+.clip-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border: 1px solid var(--card-border);
+  border-radius: 9px;
+  background: var(--card-bg);
+}
+
+.clip-card.ready {
+  border-color: var(--card-hover-border);
+  background: var(--card-hover-bg);
+}
+
+.clip-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.clip-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.55);
+  animation: clip-pulse 1.4s ease-out infinite;
+}
+
+.clip-dot.streaming {
+  background: var(--success);
+  box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.5);
+  animation-duration: 0.9s;
+}
+
+/* Ready never pulses: stillness *is* the "you can paste this now" signal. */
+.clip-dot.ready {
+  background: var(--success);
+  box-shadow: none;
+  animation: none;
+}
+
+@keyframes clip-pulse {
+  0% { box-shadow: 0 0 0 0 currentColor; opacity: 1; }
+  70% { box-shadow: 0 0 0 6px transparent; opacity: 0.65; }
+  100% { box-shadow: 0 0 0 0 transparent; opacity: 1; }
+}
+
+.clip-source {
+  overflow: hidden;
+  color: var(--text);
+  font-size: calc(11.5px * var(--ui-scale));
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clip-card-dismiss {
+  margin-left: auto;
+  padding: 0 3px;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: calc(14px * var(--ui-scale));
+  line-height: 1;
+  cursor: pointer;
+}
+
+.clip-card-dismiss:hover {
+  color: var(--close-hover-text);
+}
+
+.clip-state {
+  color: var(--text-muted);
+  font-size: calc(10.5px * var(--ui-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+.clip-preview {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--text-dim);
+  font-size: calc(10.5px * var(--ui-scale));
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.clip-card.ready .clip-preview {
+  color: var(--text-muted);
+}
+
+.clip-note {
+  color: var(--alarm-text);
+  font-size: calc(10px * var(--ui-scale));
+}
+
+.clip-actions {
+  display: flex;
+  gap: 6px;
+  padding: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clip-dot {
+    animation: none;
+    opacity: 1;
+  }
+}

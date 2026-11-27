@@ -80,6 +80,20 @@ export default function App() {
     useAppStore.getState().setDownloads(downloads);
   }), []);
 
+  // Clips (2.0): saved snippets arrive on change, live captures stream in while
+  // a model is still writing, and both talk to the user through the toast.
+  useEffect(() => window.allai.onSnippetsChanged((snippets) => {
+    useAppStore.getState().setSnippets(snippets);
+  }), []);
+
+  useEffect(() => window.allai.onLiveClipsChanged((liveClips) => {
+    useAppStore.getState().setLiveClips(liveClips);
+  }), []);
+
+  useEffect(() => window.allai.onNotice((message) => {
+    useAppStore.getState().setNotice(message);
+  }), []);
+
   useEffect(() => window.allai.onHistoryProgress((progress) => {
     useAppStore.getState().setHistoryProgress(progress);
   }), []);
@@ -211,7 +225,11 @@ export default function App() {
           store.setSettingsOpen(true);
           break;
         case 'queue':
+          store.setPanelTab('queue');
           store.toggleQueue();
+          break;
+        case 'clips':
+          store.openPanel('clips');
           break;
         case 'zoom-in':
           if (tabId) store.setZoom(tabId, (store.runtime[tabId]?.zoom ?? 0) + 0.5);

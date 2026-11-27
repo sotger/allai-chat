@@ -1,8 +1,10 @@
 import type { IpcRendererEvent } from 'electron';
 import { contextBridge, ipcRenderer } from 'electron';
 
-import { IPC_CHANNELS, type AllaiApi, type BrowserSignInResult, type CookiesImportRequest, type DownloadRecord, type GoogleSignInResult, type MenuAction, type PermissionStatus, type TabRenameRequest, type UpdateStatus } from '@shared/ipc';
+import { IPC_CHANNELS, type AllaiApi, type BrowserSignInResult, type ClipKind, type CookiesImportRequest, type DownloadRecord, type GoogleSignInResult, type MenuAction, type PermissionStatus, type TabRenameRequest, type UpdateStatus } from '@shared/ipc';
 import type { HistoryProgress, HistoryReport } from '@shared/history';
+import type { LiveClip } from '@shared/live-capture';
+import type { Snippet } from '@shared/snippets';
 import type { SyncStatus } from '@shared/sync';
 import type { AppState, Preferences } from '@shared/types';
 
@@ -51,6 +53,15 @@ const api: AllaiApi = {
   openGoogleSignIn: () => ipcRenderer.invoke(IPC_CHANNELS.openGoogleSignIn),
   syncGoogleSignIn: () => ipcRenderer.invoke(IPC_CHANNELS.syncGoogleSignIn),
   getGoogleVaultState: () => ipcRenderer.invoke(IPC_CHANNELS.getGoogleVaultState),
+  getSnippets: () => ipcRenderer.invoke(IPC_CHANNELS.getSnippets),
+  addSnippet: (text, source) => ipcRenderer.invoke(IPC_CHANNELS.addSnippet, text, source),
+  deleteSnippet: (id) => ipcRenderer.invoke(IPC_CHANNELS.deleteSnippet, id),
+  getLiveClips: () => ipcRenderer.invoke(IPC_CHANNELS.getLiveClips),
+  startLiveClip: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.startLiveClip, tabId),
+  takeLiveClipNow: (id) => ipcRenderer.invoke(IPC_CHANNELS.takeLiveClipNow, id),
+  dismissLiveClip: (id) => ipcRenderer.invoke(IPC_CHANNELS.dismissLiveClip, id),
+  saveLiveClip: (id) => ipcRenderer.invoke(IPC_CHANNELS.saveLiveClip, id),
+  chooseClipTarget: (kind, id) => ipcRenderer.invoke(IPC_CHANNELS.chooseClipTarget, kind as ClipKind, id),
   getDownloads: () => ipcRenderer.invoke(IPC_CHANNELS.getDownloads),
   cancelDownload: (id) => ipcRenderer.invoke(IPC_CHANNELS.cancelDownload, id),
   showDownload: (id) => ipcRenderer.invoke(IPC_CHANNELS.showDownload, id),
@@ -71,6 +82,9 @@ const api: AllaiApi = {
   onMenuAction: (listener) => subscribe<MenuAction>(IPC_CHANNELS.menuAction, listener),
   onPreferencesChanged: (listener) => subscribe<Preferences>(IPC_CHANNELS.preferencesChanged, listener),
   onDownloadsChanged: (listener) => subscribe<DownloadRecord[]>(IPC_CHANNELS.downloadsChanged, listener),
+  onSnippetsChanged: (listener) => subscribe<Snippet[]>(IPC_CHANNELS.snippetsChanged, listener),
+  onLiveClipsChanged: (listener) => subscribe<LiveClip[]>(IPC_CHANNELS.liveClipsChanged, listener),
+  onNotice: (listener) => subscribe<string>(IPC_CHANNELS.notice, listener),
   onGoogleSignInDone: (listener) => subscribe<GoogleSignInResult>(IPC_CHANNELS.googleSignInDone, listener),
   onCookiesImportRequest: (listener) => subscribe<CookiesImportRequest>(IPC_CHANNELS.cookiesImportRequest, listener),
   onTabRenameRequest: (listener) => subscribe<TabRenameRequest>(IPC_CHANNELS.tabRenameRequest, listener),

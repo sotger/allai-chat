@@ -7,6 +7,8 @@ import type {
   HistoryStats,
   ServerSearchHit
 } from './history';
+import type { LiveClip } from './live-capture';
+import type { Snippet } from './snippets';
 import type { DetectedSyncFolder, SyncStatus } from './sync';
 import type { AppState, Preferences, ProviderId, ServiceTab } from './types';
 
@@ -156,6 +158,19 @@ export interface StartHistoryIndexInput {
   mode?: 'full' | 'quick';
 }
 
+/**
+ * Where a clip should go. The target is chosen in a native menu built by the
+ * main process, so the UI never has to render a service picker of its own.
+ */
+export type ClipKind = 'snippet' | 'live';
+
+export interface ClipInsertResult {
+  ok: boolean;
+  tabId: string;
+  tabLabel: string;
+  reason?: string;
+}
+
 export type MenuAction =
   | 'add-tab'
   | 'close-tab'
@@ -167,6 +182,7 @@ export type MenuAction =
   | 'downloads'
   | 'settings'
   | 'queue'
+  | 'clips'
   | 'next-tab'
   | 'prev-tab'
   | 'zoom-in'
@@ -251,6 +267,17 @@ export interface AllaiApi {
   openGoogleSignIn: () => Promise<void>;
   syncGoogleSignIn: () => Promise<number>;
   getGoogleVaultState: () => Promise<GoogleVaultState>;
+  getSnippets: () => Promise<Snippet[]>;
+  addSnippet: (text: string, source?: string) => Promise<Snippet | null>;
+  deleteSnippet: (id: string) => Promise<boolean>;
+  getLiveClips: () => Promise<LiveClip[]>;
+  startLiveClip: (tabId: string) => Promise<LiveClip | null>;
+  takeLiveClipNow: (id: string) => Promise<LiveClip | null>;
+  dismissLiveClip: (id: string) => Promise<void>;
+  /** Save a finished live clip as a permanent snippet. */
+  saveLiveClip: (id: string) => Promise<Snippet | null>;
+  /** Open the "paste into which service?" menu for a clip or a snippet. */
+  chooseClipTarget: (kind: ClipKind, id: string) => Promise<void>;
   getDownloads: () => Promise<DownloadRecord[]>;
   cancelDownload: (id: string) => Promise<void>;
   showDownload: (id: string) => Promise<void>;
@@ -271,6 +298,10 @@ export interface AllaiApi {
   onMenuAction: (listener: (action: MenuAction) => void) => () => void;
   onPreferencesChanged: (listener: (preferences: Preferences) => void) => () => void;
   onDownloadsChanged: (listener: (downloads: DownloadRecord[]) => void) => () => void;
+  onSnippetsChanged: (listener: (snippets: Snippet[]) => void) => () => void;
+  onLiveClipsChanged: (listener: (clips: LiveClip[]) => void) => () => void;
+  /** Short user-facing message from the main process (clip actions). */
+  onNotice: (listener: (message: string) => void) => () => void;
   onGoogleSignInDone: (listener: (result: GoogleSignInResult) => void) => () => void;
   onCookiesImportRequest: (listener: (request: CookiesImportRequest) => void) => () => void;
   onTabRenameRequest: (listener: (request: TabRenameRequest) => void) => () => void;
@@ -324,6 +355,15 @@ export const IPC_CHANNELS = {
   openGoogleSignIn: 'allai:open-google-sign-in',
   syncGoogleSignIn: 'allai:sync-google-sign-in',
   getGoogleVaultState: 'allai:get-google-vault-state',
+  getSnippets: 'allai:get-snippets',
+  addSnippet: 'allai:add-snippet',
+  deleteSnippet: 'allai:delete-snippet',
+  getLiveClips: 'allai:get-live-clips',
+  startLiveClip: 'allai:start-live-clip',
+  takeLiveClipNow: 'allai:take-live-clip-now',
+  dismissLiveClip: 'allai:dismiss-live-clip',
+  saveLiveClip: 'allai:save-live-clip',
+  chooseClipTarget: 'allai:choose-clip-target',
   getDownloads: 'allai:get-downloads',
   cancelDownload: 'allai:cancel-download',
   showDownload: 'allai:show-download',
@@ -344,6 +384,9 @@ export const IPC_CHANNELS = {
   menuAction: 'allai:event:menu-action',
   preferencesChanged: 'allai:event:preferences-changed',
   downloadsChanged: 'allai:event:downloads-changed',
+  snippetsChanged: 'allai:event:snippets-changed',
+  liveClipsChanged: 'allai:event:live-clips-changed',
+  notice: 'allai:event:notice',
   googleSignInDone: 'allai:event:google-sign-in-done',
   cookiesImportRequest: 'allai:event:cookies-import-request',
   tabRenameRequest: 'allai:event:tab-rename-request',

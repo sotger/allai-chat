@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { HistoryQueueItem } from '@shared/history';
 import { useAppStore } from '../store';
+import { ClipsBody } from './ClipsPanel';
 
 const QUEUE_WIDTH_KEY = 'allai.queue-width';
 const DEFAULT_WIDTH = 300;
@@ -38,6 +39,10 @@ export function QueuePanel() {
   const forgetHistoryEntry = useAppStore((s) => s.forgetHistoryEntry);
   const setIndexConfirmOpen = useAppStore((s) => s.setIndexConfirmOpen);
   const setNotice = useAppStore((s) => s.setNotice);
+  const panelTab = useAppStore((s) => s.panelTab);
+  const setPanelTab = useAppStore((s) => s.setPanelTab);
+  const snippetCount = useAppStore((s) => s.snippets.length);
+  const liveCount = useAppStore((s) => s.liveClips.length);
 
   const [width, setWidth] = useState(readWidth);
   const [resizing, setResizing] = useState(false);
@@ -155,12 +160,33 @@ export function QueuePanel() {
       <div className="queue-resizer" onPointerDown={startResize} title="Drag to resize" />
 
       <div className="queue-head">
-        <div className="queue-heading">
-          <span className="queue-title">Unindexed</span>
-          <span className="queue-badge">{queue?.queued ?? stats.withoutText}</span>
+        {/* One right panel, two views (2.0): the index queue and the clips. */}
+        <div className="panel-tabs" role="tablist" aria-label="Right panel">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={panelTab === 'queue'}
+            className={`panel-tab ${panelTab === 'queue' ? 'active' : ''}`}
+            onClick={() => setPanelTab('queue')}
+          >
+            Unindexed
+            <span className="queue-badge">{queue?.queued ?? stats.withoutText}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={panelTab === 'clips'}
+            className={`panel-tab ${panelTab === 'clips' ? 'active' : ''}`}
+            onClick={() => setPanelTab('clips')}
+          >
+            Clips
+            <span className={`queue-badge ${liveCount > 0 ? 'live' : ''}`}>{snippetCount + liveCount}</span>
+          </button>
         </div>
         <button className="icon-button" onClick={() => setOpen(false)} title="Hide panel">{'\u00D7'}</button>
       </div>
+
+      {panelTab === 'queue' ? (<>
 
       {progress.running ? (
         <div className="queue-progress" role="status" aria-live="polite">
@@ -295,6 +321,7 @@ export function QueuePanel() {
         <span>{(queue?.entries ?? stats.entries).toLocaleString()} stored</span>
         <span>{queue?.queued ?? stats.withoutText} without text</span>
       </div>
+      </>) : (<ClipsBody />)}
     </aside>
   );
 }
