@@ -22,8 +22,12 @@ when you type.
   receiving model knows it is looking at somebody else's answer. Turn it off in
   the same context menu (*Include the source label*); the preference is
   `relayProvenance` and persists.
-- The item only appears when text is selected outside an editable field, so a
-  half-typed draft is never relayed by accident.
+- The items appear for a selection **anywhere**, including inside a service's own
+  editor (ChatGPT's canvas / artifact frame is an editable document — hiding them
+  there was the first beta's bug). When the clicked frame reports no selection
+  text, the frames are asked directly, the clicked one first.
+- Every service item carries the same coloured badge as the sidebar, so several
+  tabs of different services are told apart at a glance.
 - The current tab is not offered as a target.
 
 ## 2. Snippets — saved clips
@@ -33,6 +37,11 @@ when you type.
 source service and timestamps.
 
 - Click a snippet → the same service picker → it is pasted into that tab.
+- **Right-click** a clip for the management menu:
+  *Paste into ▸ · Rename… · Copy text · Append clipboard text · New clip from
+  clipboard · Delete clip*. *Rename…* opens an inline editor in the row (Enter
+  saves, Escape cancels) and the custom name is stored with the clip.
+- **＋** in the Clips toolbar creates a snippet from the clipboard.
 - `×` deletes it.
 - Stored in `snippets/snippets.json` inside the app's userData folder, written
   atomically (temp file + rename). **Not** part of the history cloud sync: a 1.x
@@ -49,6 +58,9 @@ at the top of the Clips panel and moves through three states:
 | `waiting` | nothing new on the page yet | pulsing dot, "waiting for the next answer" |
 | `streaming` | text is arriving | pulsing dot, growing character count, preview |
 | `ready` | the page stopped writing | **dot stops pulsing**, "ready · N characters", `Paste into…` and `Save` |
+
+Right-clicking a capture offers *Paste into ▸ · Save as a snippet · Take it now ·
+Copy text · New clip from clipboard · Dismiss clip*.
 
 The rule that matters: **a ready clip is signalled by movement stopping, not by a
 new colour.** Ready cards are the only still cards in the app.

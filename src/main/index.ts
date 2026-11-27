@@ -7,6 +7,8 @@ import {
   Menu,
   MenuItem,
   type MenuItemConstructorOptions,
+  nativeImage,
+  type NativeImage,
   nativeTheme,
   session,
   shell,
@@ -107,6 +109,8 @@ const downloadManager = new DownloadManager(
 // in-memory, because a capture outliving its session would be meaningless.
 const snippetStore = new SnippetStore();
 const liveClips = new LiveClips();
+/** Provider badges for native menus; the renderer draws them at startup. */
+const menuIcons = new Map<string, NativeImage>();
 
 // ── Local history index ──────────────────────────────────────────────
 // Conversations visited in any tab are captured on navigation and indexed
@@ -1514,95 +1518,10 @@ function wireWebContents(contents: Electron.WebContents): void {
   }
 
   contents.on('context-menu', (_event, params) => {
-    const menu = new Menu();
-
-    if (params.linkURL) {
-      menu.append(new MenuItem({ label: 'Open Link in Browser', click: () => openExternalSafe(params.linkURL) }));
-      menu.append(new MenuItem({ label: 'Copy Link', click: () => { void clipboard.writeText(params.linkURL); } }));
-      menu.append(new MenuItem({ type: 'separator' }));
-    }
-
-    if (params.isEditable) {
-      menu.append(new MenuItem({ role: 'undo' }));
-      menu.append(new MenuItem({ role: 'redo' }));
-      menu.append(new MenuItem({ type: 'separator' }));
-      menu.append(new MenuItem({ role: 'cut' }));
-      menu.append(new MenuItem({ role: 'copy' }));
-      menu.append(new MenuItem({ role: 'paste' }));
-      menu.append(new MenuItem({ role: 'selectAll' }));
-    } else if (params.selectionText.trim()) {
-      menu.append(new MenuItem({ role: 'copy' }));
-    }
-
-    // Relay, snippets and live capture (2.0). The selected text arrives in the
-    // context-menu event itself, so none of this touches the guest preload.
-    const contextTab = tabForContents(contents);
-    const selection = params.selectionText.trim().slice(0, CLIP_TEXT_MAX);
-    if (contextTab && selection && !params.isEditable) {
-      const others = state.tabs.filter(tab => tab.id !== contextTab.id);
-      if (others.length > 0) {
-        menu.append(new MenuItem({
-          label: 'Send selection to',
-          submenu: Menu.buildFromTemplate([
-            ...others.map(tab => ({
-              label: tab.label,
-              click: () => { void relayIntoService(tab.id, selection, contextTab.label); }
-            })),
-            { type: 'separator' as const },
-            {
-              label: 'All services',
-              click: () => { void relayIntoEveryService(selection, contextTab.label); }
-            }
-          ])
-        }));
-      }
-      menu.append(new MenuItem({
-        label: 'Save selection as snippet',
-        click: () => {
-          const saved = snippetStore.add(selection, contextTab.label);
-          notify(saved ? `Saved “${saved.title}” to Snippets.` : 'Nothing to save.');
-        }
-      }));
-    }
-
-    if (contextTab) {
-      menu.append(new MenuItem({ type: 'separator' }));
-      menu.append(new MenuItem({
-        label: 'Capture the next answer as a clip',
-        enabled: !liveClips.isCapturing(contextTab.id),
-        click: () => startLiveClipFor(contextTab)
-      }));
-      menu.append(new MenuItem({
-        label: 'Include the source label (“From …”)',
-        type: 'checkbox',
-        checked: getPreferences().relayProvenance,
-        click: () => {
-          const next = savePreferences({ relayProvenance: !getPreferences().relayProvenance });
-          broadcastPreferences(next);
-        }
-      }));
-    }
-
-    if (menu.items.length > 0) menu.append(new MenuItem({ type: 'separator' }));
-    menu.append(new MenuItem({
-      label: 'Back',
-      enabled: contents.navigationHistory.canGoBack(),
-      click: () => contents.navigationHistory.goBack()
-    }));
-    menu.append(new MenuItem({
-      label: 'Forward',
-      enabled: contents.navigationHistory.canGoForward(),
-      click: () => contents.navigationHistory.goForward()
-    }));
-    menu.append(new MenuItem({ label: 'Reload', click: () => contents.reload() }));
-    menu.append(new MenuItem({ type: 'separator' }));
-    menu.append(new MenuItem({
-      label: 'Open Page in Browser',
-      click: () => openExternalSafe(contents.getURL())
-    }));
-
-    const win = BrowserWindow.fromWebContents(contents);
-    menu.popup({ window: win ?? mainWindow });
+    // Built asynchronously: inside an embedded editor (a canvas or artifact
+    // frame) the event can arrive without the selected text, and the frames are
+    // then asked directly.
+    void showGuestContextMenu(contents, params);
   });
 }
 
@@ -1642,8 +1561,92 @@ async function relayIntoEveryService(text: string, sourceLabel?: string): Promis
 }
 
 /**
- * "Click, then choose the service": the target picker is a native menu, so the
- * renderer needs no service list of its own and the action stays one click.
+ * The selected text for the context menu.
+ *
+ * `params.selectionText` is the normal source, but a selection inside an
+ * embedded editor (ChatGPT's canvas / artifact frame, a sandboxed `iframe`) can
+ * arrive empty — that is the "the menu item disappeared" bug reported on
+ * 2026-11-27. The frames are then asked directly, the clicked one first.
+ */
+async function resolveGuestSelection(contents: WebContents, params: Electron.ContextMenuParams): Promise<string> {
+  const direct = params.selectionText.trim();
+  if (direct) return direct.slice(0, CLIP_TEXT_MAX);
+
+  const frames: Electron.WebFrameMain[] = [];
+  try {
+    if (params.frame && !params.frame.detached) frames.push(params.frame);
+    frames.push(...contents.mainFrame.framesInSubtree);
+  } catch { /* frames went away with the click */ }
+
+  for (const frame of frames) {
+    try {
+      const text = String(await frame.executeJavaScript(
+        '(() => { const selection = window.getSelection(); return selection ? selection.toString() : ""; })()'
+      ) ?? '').trim();
+      if (text) return text.slice(0, CLIP_TEXT_MAX);
+    } catch { /* cross-origin or destroyed frame: try the next one */ }
+  }
+  return '';
+}
+
+function menuIconFor(tab: ServiceTab): NativeImage | undefined {
+  return menuIcons.get(tab.providerId);
+}
+
+/** One item per open service, carrying the same badge the sidebar shows. */
+function serviceMenuItems(
+  tabs: ServiceTab[],
+  onPick: (tab: ServiceTab) => void
+): MenuItemConstructorOptions[] {
+  return tabs.map((tab) => {
+    const icon = menuIconFor(tab);
+    return {
+      label: tab.label,
+      ...(icon ? { icon } : {}),
+      click: () => onPick(tab)
+    };
+  });
+}
+
+/** Puts a clip into a service; a live clip is used up when it lands. */
+function pasteClipInto(tab: ServiceTab, text: string, source: string | undefined, kind: ClipKind, id: string): void {
+  void relayIntoService(tab.id, text, source).then((ok) => {
+    if (!ok) return;
+    notify(`Pasted the clip into ${tab.label}.`);
+    if (kind === 'live') liveClips.dismiss(id);
+  });
+}
+
+async function addClipFromClipboard(): Promise<void> {
+  const text = await clipboard.readText().catch(() => '');
+  const saved = snippetStore.add(text);
+  notify(saved ? `Saved “${saved.title}” from the clipboard.` : 'The clipboard has no text.');
+}
+
+async function appendClipboardToClip(id: string): Promise<void> {
+  const text = await clipboard.readText().catch(() => '');
+  const next = snippetStore.append(id, text);
+  notify(next ? 'Clipboard text appended.' : 'The clipboard has no text.');
+}
+
+function saveLiveClipAsSnippet(id: string): void {
+  const clip = liveClips.get(id);
+  if (!clip?.text) {
+    notify('Nothing to save yet.');
+    return;
+  }
+  const saved = snippetStore.add(clip.text, clip.tabLabel);
+  if (!saved) {
+    notify('Nothing to save.');
+    return;
+  }
+  liveClips.dismiss(id);
+  notify('Clip saved to Snippets.');
+}
+
+/**
+ * Left click on a clip: only "where should this go?", because that is the one
+ * action the row exists for.
  */
 function showClipTargetMenu(kind: ClipKind, id: string): void {
   const clip = kind === 'live' ? liveClips.get(id) : undefined;
@@ -1655,45 +1658,188 @@ function showClipTargetMenu(kind: ClipKind, id: string): void {
   }
   const source = clip?.tabLabel ?? snippet?.source;
 
-  const template: MenuItemConstructorOptions[] = state.tabs.map(tab => ({
-    label: tab.label,
-    click: () => {
-      void relayIntoService(tab.id, text, source).then((ok) => {
-        if (!ok) return;
-        notify(`Pasted the clip into ${tab.label}.`);
-        if (kind === 'live') liveClips.dismiss(id);
-      });
-    }
-  }));
-
+  const template: MenuItemConstructorOptions[] = serviceMenuItems(state.tabs, (tab) => {
+    pasteClipInto(tab, text, source, kind, id);
+  });
   if (template.length === 0) template.push({ label: 'No services are open', enabled: false });
   template.push({ type: 'separator' });
   template.push({
     label: 'Copy to clipboard',
     click: () => {
-      clipboard.writeText(text);
+      void clipboard.writeText(text).catch(() => undefined);
       notify('Clip copied.');
     }
   });
+  if (kind === 'live') {
+    template.push({ label: 'Save as a snippet', click: () => saveLiveClipAsSnippet(id) });
+  }
+  Menu.buildFromTemplate(template).popup({ window: mainWindow });
+}
+
+/**
+ * Right click on a clip: the management menu. The order is deliberate — the
+ * primary action first, then the text actions, then creating a new clip, and
+ * the destructive one alone at the bottom.
+ */
+function showClipMenu(kind: ClipKind, id: string): void {
+  const clip = kind === 'live' ? liveClips.get(id) : undefined;
+  const snippet = kind === 'snippet' ? snippetStore.get(id) : undefined;
+  if (!clip && !snippet) return;
+  const text = (clip?.text || snippet?.text || '').trim();
+  const source = clip?.tabLabel ?? snippet?.source;
+  const template: MenuItemConstructorOptions[] = [];
+
+  if (text) {
+    template.push({
+      label: 'Paste into',
+      submenu: serviceMenuItems(state.tabs, (tab) => { pasteClipInto(tab, text, source, kind, id); })
+    });
+  }
 
   if (kind === 'live') {
-    template.push({
-      label: 'Save as a snippet',
-      click: () => {
-        const saved = snippetStore.add(text, source);
-        if (!saved) {
-          notify('Nothing to save.');
-          return;
+    if (clip && clip.state !== 'ready') {
+      template.push({
+        label: 'Take it now',
+        click: () => {
+          const tab = state.tabs.find((item) => item.id === clip.tabId);
+          void liveClips.takeNow(id, tab ? contentsForTab(tab) : undefined);
         }
-        liveClips.dismiss(id);
-        notify('Clip saved to Snippets.');
+      });
+    }
+    template.push({ label: 'Save as a snippet', enabled: Boolean(text), click: () => saveLiveClipAsSnippet(id) });
+    template.push({ type: 'separator' });
+    template.push({
+      label: 'Copy text',
+      enabled: Boolean(text),
+      click: () => {
+        if (!text) return;
+        void clipboard.writeText(text).catch(() => undefined);
+        notify('Clip copied.');
       }
     });
+    template.push({ type: 'separator' });
+    template.push({ label: 'New clip from clipboard', click: () => { void addClipFromClipboard(); } });
+    template.push({ type: 'separator' });
+    template.push({ label: 'Dismiss clip', click: () => liveClips.dismiss(id) });
   } else {
-    template.push({ label: 'Delete snippet', click: () => { snippetStore.remove(id); } });
+    template.push({ type: 'separator' });
+    template.push({
+      label: 'Rename…',
+      click: () => sendToRenderer(IPC_CHANNELS.clipRenameRequest, { id })
+    });
+    template.push({
+      label: 'Copy text',
+      enabled: Boolean(text),
+      click: () => {
+        if (!text) return;
+        void clipboard.writeText(text).catch(() => undefined);
+        notify('Clip copied.');
+      }
+    });
+    template.push({
+      label: 'Append clipboard text',
+      click: () => { void appendClipboardToClip(id); }
+    });
+    template.push({ type: 'separator' });
+    template.push({ label: 'New clip from clipboard', click: () => { void addClipFromClipboard(); } });
+    template.push({ type: 'separator' });
+    template.push({ label: 'Delete clip', click: () => { snippetStore.remove(id); } });
   }
 
   Menu.buildFromTemplate(template).popup({ window: mainWindow });
+}
+
+/** The page context menu: edit roles, relay, snippets and live capture. */
+async function showGuestContextMenu(contents: WebContents, params: Electron.ContextMenuParams): Promise<void> {
+  if (contents.isDestroyed()) return;
+  const menu = new Menu();
+
+  if (params.linkURL) {
+    menu.append(new MenuItem({ label: 'Open Link in Browser', click: () => openExternalSafe(params.linkURL) }));
+    menu.append(new MenuItem({ label: 'Copy Link', click: () => { void clipboard.writeText(params.linkURL); } }));
+    menu.append(new MenuItem({ type: 'separator' }));
+  }
+
+  const selection = await resolveGuestSelection(contents, params);
+  if (contents.isDestroyed()) return;
+
+  if (params.isEditable) {
+    menu.append(new MenuItem({ role: 'undo' }));
+    menu.append(new MenuItem({ role: 'redo' }));
+    menu.append(new MenuItem({ type: 'separator' }));
+    menu.append(new MenuItem({ role: 'cut' }));
+    menu.append(new MenuItem({ role: 'copy' }));
+    menu.append(new MenuItem({ role: 'paste' }));
+    menu.append(new MenuItem({ role: 'selectAll' }));
+  } else if (selection) {
+    menu.append(new MenuItem({ role: 'copy' }));
+  }
+
+  const contextTab = tabForContents(contents);
+  // Relay and snippets work on a selection anywhere, including inside the
+  // services' own editors (a canvas or artifact frame is editable): the user
+  // selected the text on purpose and still picks the target themselves.
+  if (contextTab && selection) {
+    const others = state.tabs.filter(tab => tab.id !== contextTab.id);
+    if (others.length > 0) {
+      menu.append(new MenuItem({
+        label: 'Send selection to',
+        submenu: Menu.buildFromTemplate([
+          ...serviceMenuItems(others, (tab) => { void relayIntoService(tab.id, selection, contextTab.label); }),
+          { type: 'separator' as const },
+          {
+            label: 'All services',
+            click: () => { void relayIntoEveryService(selection, contextTab.label); }
+          }
+        ])
+      }));
+    }
+    menu.append(new MenuItem({
+      label: 'Save selection as snippet',
+      click: () => {
+        const saved = snippetStore.add(selection, contextTab.label);
+        notify(saved ? `Saved “${saved.title}” to Snippets.` : 'Nothing to save.');
+      }
+    }));
+  }
+
+  if (contextTab) {
+    menu.append(new MenuItem({ type: 'separator' }));
+    menu.append(new MenuItem({
+      label: 'Capture the next answer as a clip',
+      enabled: !liveClips.isCapturing(contextTab.id),
+      click: () => startLiveClipFor(contextTab)
+    }));
+    menu.append(new MenuItem({
+      label: 'Include the source label (“From …”)',
+      type: 'checkbox',
+      checked: getPreferences().relayProvenance,
+      click: () => {
+        const next = savePreferences({ relayProvenance: !getPreferences().relayProvenance });
+        broadcastPreferences(next);
+      }
+    }));
+  }
+
+  if (menu.items.length > 0) menu.append(new MenuItem({ type: 'separator' }));
+  menu.append(new MenuItem({
+    label: 'Back',
+    enabled: contents.navigationHistory.canGoBack(),
+    click: () => contents.navigationHistory.goBack()
+  }));
+  menu.append(new MenuItem({
+    label: 'Forward',
+    enabled: contents.navigationHistory.canGoForward(),
+    click: () => contents.navigationHistory.goForward()
+  }));
+  menu.append(new MenuItem({ label: 'Reload', click: () => contents.reload() }));
+  menu.append(new MenuItem({ type: 'separator' }));
+  menu.append(new MenuItem({
+    label: 'Open Page in Browser',
+    click: () => openExternalSafe(contents.getURL())
+  }));
+
+  menu.popup({ window: BrowserWindow.fromWebContents(contents) ?? mainWindow });
 }
 
 /** "Wait for the answer that is coming", shared by the page and tab menus. */
@@ -2261,6 +2407,25 @@ function wireIpc(): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.getSnippets, () => snippetStore.list());
+  ipcMain.handle(IPC_CHANNELS.showClipMenu, (_event, kind: ClipKind, id: string) => { showClipMenu(kind, id); });
+  ipcMain.handle(IPC_CHANNELS.addClipFromClipboard, () => addClipFromClipboard());
+  ipcMain.handle(IPC_CHANNELS.renameSnippet, (_event, id: string, title: string) => {
+    snippetStore.rename(id, String(title ?? ''));
+  });
+  ipcMain.handle(IPC_CHANNELS.setMenuIcons, (_event, icons: Record<string, string>) => {
+    if (!icons || typeof icons !== 'object') return;
+    for (const [providerId, dataUrl] of Object.entries(icons)) {
+      if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,')) continue;
+      const base = nativeImage.createFromDataURL(dataUrl);
+      if (base.isEmpty()) continue;
+      // Two representations, so the badge is crisp on a Retina menu.
+      const small = base.resize({ width: 16, height: 16, quality: 'best' });
+      const image = nativeImage.createEmpty();
+      image.addRepresentation({ scaleFactor: 1, buffer: small.toPNG() });
+      image.addRepresentation({ scaleFactor: 2, buffer: base.toPNG() });
+      menuIcons.set(providerId, image);
+    }
+  });
   ipcMain.handle(IPC_CHANNELS.addSnippet, (_event, text: string, source?: string) => {
     return snippetStore.add(String(text ?? ''), source) ?? null;
   });

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { LiveClip } from '@shared/live-capture';
 import type { Snippet } from '@shared/snippets';
@@ -26,7 +26,13 @@ function LiveCard({ clip }: { clip: LiveClip }) {
   const ready = clip.state === 'ready';
 
   return (
-    <div className={`clip-card ${clip.state}`}>
+    <div
+      className={`clip-card ${clip.state}`}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        void window.allai.showClipMenu('live', clip.id);
+      }}
+    >
       <div className="clip-card-head">
         <span className={`clip-dot ${clip.state}`} aria-hidden="true" />
         <span className="clip-source">{clip.tabLabel}</span>
@@ -74,9 +80,60 @@ function LiveCard({ clip }: { clip: LiveClip }) {
   );
 }
 
-function SnippetRow({ snippet }: { snippet: Snippet }) {
+function SnippetRow({
+  snippet,
+  renaming,
+  draft,
+  onDraft,
+  onCommit,
+  onCancel
+}: {
+  snippet: Snippet;
+  renaming: boolean;
+  draft: string;
+  onDraft: (value: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (renaming) inputRef.current?.select();
+  }, [renaming]);
+
+  if (renaming) {
+    return (
+      <div className="queue-row clip-row-renaming">
+        <input
+          ref={inputRef}
+          className="clip-rename-input"
+          value={draft}
+          autoFocus
+          onChange={(event) => onDraft(event.target.value)}
+          onBlur={onCommit}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              onCommit();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              onCancel();
+            }
+          }}
+          aria-label={`Rename ${snippet.title}`}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="queue-row">
+    <div
+      className="queue-row"
+      onContextMenu={(event) => {
+        event.preventDefault();
+        void window.allai.showClipMenu('snippet', snippet.id);
+      }}
+    >
       <button
         className="queue-row-main"
         onClick={() => { void window.allai.chooseClipTarget('snippet', snippet.id); }}
@@ -100,18 +157,41 @@ function SnippetRow({ snippet }: { snippet: Snippet }) {
 /**
  * The clips view of the right panel: captures that are still running or waiting
  * to be pasted on top, saved snippets below. It is a view over main-process
- * state — nothing here is stored by the renderer except the filter.
+ * state — the only thing the renderer owns is the filter and the rename draft.
  */
 export function ClipsBody() {
   const live = useAppStore((state) => state.liveClips);
   const snippets = useAppStore((state) => state.snippets);
+  const renameId = useAppStore((state) => state.clipRename);
+  const setClipRename = useAppStore((state) => state.setClipRename);
+  const renameSnippet = useAppStore((state) => state.renameSnippet);
+  const addClipFromClipboard = useAppStore((state) => state.addClipFromClipboard);
+
   const [filter, setFilter] = useState('');
+  const [draft, setDraft] = useState('');
+
+  // Seed the editor with the current title when the menu asks for a rename.
+  useEffect(() => {
+    if (!renameId) return;
+    const target = useAppStore.getState().snippets.find((snippet) => snippet.id === renameId);
+    setDraft(target?.title ?? '');
+  }, [renameId]);
 
   const capturing = live.filter((clip) => clip.state !== 'ready').length;
   const needle = filter.trim().toLowerCase();
   const visible = needle
     ? snippets.filter((snippet) => `${snippet.title} ${snippet.source ?? ''}`.toLowerCase().includes(needle))
     : snippets;
+
+  const commitRename = (): void => {
+    if (!renameId) return;
+    const title = draft.trim();
+    if (!title) {
+      setClipRename(undefined);
+      return;
+    }
+    void renameSnippet(renameId, title);
+  };
 
   return (
     <div className="clips-body">
@@ -122,15 +202,25 @@ export function ClipsBody() {
         <span>{snippets.length} saved</span>
       </div>
 
-      {snippets.length > 0 && (
-        <input
-          className="queue-filter"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          placeholder="Filter snippets…"
-          aria-label="Filter snippets"
-        />
-      )}
+      <div className="clips-tools">
+        {snippets.length > 0 && (
+          <input
+            className="queue-filter"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            placeholder="Filter snippets…"
+            aria-label="Filter snippets"
+          />
+        )}
+        <button
+          className="clips-tool"
+          onClick={() => { void addClipFromClipboard(); }}
+          title="New snippet from the clipboard text"
+          aria-label="New snippet from the clipboard"
+        >
+          {'\uFF0B'}
+        </button>
+      </div>
 
       <div className="queue-scroll">
         {live.length > 0 && (
@@ -156,7 +246,17 @@ export function ClipsBody() {
           </div>
         )}
 
-        {visible.map((snippet) => <SnippetRow key={snippet.id} snippet={snippet} />)}
+        {visible.map((snippet) => (
+          <SnippetRow
+            key={snippet.id}
+            snippet={snippet}
+            renaming={snippet.id === renameId}
+            draft={draft}
+            onDraft={setDraft}
+            onCommit={commitRename}
+            onCancel={() => setClipRename(undefined)}
+          />
+        ))}
 
         {snippets.length > 0 && visible.length === 0 && (
           <div className="queue-empty-state">
@@ -167,7 +267,7 @@ export function ClipsBody() {
 
       <div className="queue-foot">
         <span>{snippets.length} saved</span>
-        <span>Click a clip to paste it into a service</span>
+        <span>Right-click a clip for more</span>
       </div>
     </div>
   );

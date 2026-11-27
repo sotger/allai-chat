@@ -72,6 +72,11 @@ export interface CookiesImportRequest {
   tabId: string;
 }
 
+/** Sent when the clip context menu asks the panel to open its inline rename. */
+export interface ClipRenameRequest {
+  id: string;
+}
+
 /** Sent when the tab context menu asks the sidebar to rename that tab. */
 export interface TabRenameRequest {
   tabId: string;
@@ -278,6 +283,13 @@ export interface AllaiApi {
   saveLiveClip: (id: string) => Promise<Snippet | null>;
   /** Open the "paste into which service?" menu for a clip or a snippet. */
   chooseClipTarget: (kind: ClipKind, id: string) => Promise<void>;
+  /** Right-click menu on a clip row: rename, copy, append, delete. */
+  showClipMenu: (kind: ClipKind, id: string) => Promise<void>;
+  /** New snippet from whatever is on the clipboard right now. */
+  addClipFromClipboard: () => Promise<void>;
+  renameSnippet: (id: string, title: string) => Promise<void>;
+  /** Provider badges for native menus, drawn in the renderer at startup. */
+  setMenuIcons: (icons: Record<string, string>) => Promise<void>;
   getDownloads: () => Promise<DownloadRecord[]>;
   cancelDownload: (id: string) => Promise<void>;
   showDownload: (id: string) => Promise<void>;
@@ -302,6 +314,7 @@ export interface AllaiApi {
   onLiveClipsChanged: (listener: (clips: LiveClip[]) => void) => () => void;
   /** Short user-facing message from the main process (clip actions). */
   onNotice: (listener: (message: string) => void) => () => void;
+  onClipRenameRequest: (listener: (request: ClipRenameRequest) => void) => () => void;
   onGoogleSignInDone: (listener: (result: GoogleSignInResult) => void) => () => void;
   onCookiesImportRequest: (listener: (request: CookiesImportRequest) => void) => () => void;
   onTabRenameRequest: (listener: (request: TabRenameRequest) => void) => () => void;
@@ -364,6 +377,10 @@ export const IPC_CHANNELS = {
   dismissLiveClip: 'allai:dismiss-live-clip',
   saveLiveClip: 'allai:save-live-clip',
   chooseClipTarget: 'allai:choose-clip-target',
+  showClipMenu: 'allai:show-clip-menu',
+  addClipFromClipboard: 'allai:add-clip-from-clipboard',
+  renameSnippet: 'allai:rename-snippet',
+  setMenuIcons: 'allai:set-menu-icons',
   getDownloads: 'allai:get-downloads',
   cancelDownload: 'allai:cancel-download',
   showDownload: 'allai:show-download',
@@ -387,6 +404,7 @@ export const IPC_CHANNELS = {
   snippetsChanged: 'allai:event:snippets-changed',
   liveClipsChanged: 'allai:event:live-clips-changed',
   notice: 'allai:event:notice',
+  clipRenameRequest: 'allai:event:clip-rename-request',
   googleSignInDone: 'allai:event:google-sign-in-done',
   cookiesImportRequest: 'allai:event:cookies-import-request',
   tabRenameRequest: 'allai:event:tab-rename-request',

@@ -2654,3 +2654,52 @@ button {
     opacity: 1;
   }
 }
+
+/* Clips toolbar: the filter plus "new from clipboard". */
+.clips-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 8px;
+}
+
+.clips-tools .queue-filter {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+
+.clips-tool {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: calc(13px * var(--ui-scale));
+  line-height: 1;
+  cursor: pointer;
+}
+
+.clips-tool:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.clip-row-renaming {
+  padding-right: 10px;
+}
+
+.clip-rename-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: calc(11.5px * var(--ui-scale));
+  outline: none;
+}

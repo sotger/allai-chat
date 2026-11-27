@@ -1,7 +1,7 @@
 import type { IpcRendererEvent } from 'electron';
 import { contextBridge, ipcRenderer } from 'electron';
 
-import { IPC_CHANNELS, type AllaiApi, type BrowserSignInResult, type ClipKind, type CookiesImportRequest, type DownloadRecord, type GoogleSignInResult, type MenuAction, type PermissionStatus, type TabRenameRequest, type UpdateStatus } from '@shared/ipc';
+import { IPC_CHANNELS, type AllaiApi, type BrowserSignInResult, type ClipKind, type ClipRenameRequest, type CookiesImportRequest, type DownloadRecord, type GoogleSignInResult, type MenuAction, type PermissionStatus, type TabRenameRequest, type UpdateStatus } from '@shared/ipc';
 import type { HistoryProgress, HistoryReport } from '@shared/history';
 import type { LiveClip } from '@shared/live-capture';
 import type { Snippet } from '@shared/snippets';
@@ -62,6 +62,10 @@ const api: AllaiApi = {
   dismissLiveClip: (id) => ipcRenderer.invoke(IPC_CHANNELS.dismissLiveClip, id),
   saveLiveClip: (id) => ipcRenderer.invoke(IPC_CHANNELS.saveLiveClip, id),
   chooseClipTarget: (kind, id) => ipcRenderer.invoke(IPC_CHANNELS.chooseClipTarget, kind as ClipKind, id),
+  showClipMenu: (kind, id) => ipcRenderer.invoke(IPC_CHANNELS.showClipMenu, kind as ClipKind, id),
+  addClipFromClipboard: () => ipcRenderer.invoke(IPC_CHANNELS.addClipFromClipboard),
+  renameSnippet: (id, title) => ipcRenderer.invoke(IPC_CHANNELS.renameSnippet, id, title),
+  setMenuIcons: (icons) => ipcRenderer.invoke(IPC_CHANNELS.setMenuIcons, icons),
   getDownloads: () => ipcRenderer.invoke(IPC_CHANNELS.getDownloads),
   cancelDownload: (id) => ipcRenderer.invoke(IPC_CHANNELS.cancelDownload, id),
   showDownload: (id) => ipcRenderer.invoke(IPC_CHANNELS.showDownload, id),
@@ -85,6 +89,7 @@ const api: AllaiApi = {
   onSnippetsChanged: (listener) => subscribe<Snippet[]>(IPC_CHANNELS.snippetsChanged, listener),
   onLiveClipsChanged: (listener) => subscribe<LiveClip[]>(IPC_CHANNELS.liveClipsChanged, listener),
   onNotice: (listener) => subscribe<string>(IPC_CHANNELS.notice, listener),
+  onClipRenameRequest: (listener) => subscribe<ClipRenameRequest>(IPC_CHANNELS.clipRenameRequest, listener),
   onGoogleSignInDone: (listener) => subscribe<GoogleSignInResult>(IPC_CHANNELS.googleSignInDone, listener),
   onCookiesImportRequest: (listener) => subscribe<CookiesImportRequest>(IPC_CHANNELS.cookiesImportRequest, listener),
   onTabRenameRequest: (listener) => subscribe<TabRenameRequest>(IPC_CHANNELS.tabRenameRequest, listener),

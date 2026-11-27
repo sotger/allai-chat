@@ -13,6 +13,7 @@ import { QueuePanel } from './components/QueuePanel';
 import { ServiceHost } from './components/ServiceHost';
 import { SettingsDialog } from './components/SettingsDialog';
 import { Sidebar } from './components/Sidebar';
+import { publishMenuIcons } from './menu-icons';
 import { useAppStore } from './store';
 import { withWebview } from './webview-registry';
 
@@ -36,6 +37,8 @@ export default function App() {
       setError(err instanceof Error ? err.message : String(err));
     });
     void window.allai.getAppInfo().then((info) => setVersion(info.version)).catch(() => undefined);
+    // The service badges used by the native menus are drawn here, once.
+    publishMenuIcons();
   }, [bootstrap, setError]);
 
   useEffect(() => window.allai.onStateChanged(applyState), [applyState]);
@@ -92,6 +95,13 @@ export default function App() {
 
   useEffect(() => window.allai.onNotice((message) => {
     useAppStore.getState().setNotice(message);
+  }), []);
+
+  useEffect(() => window.allai.onClipRenameRequest(({ id }) => {
+    const store = useAppStore.getState();
+    // The editor lives in the Clips view, so that is what has to be on screen.
+    store.openPanel('clips');
+    store.setClipRename(id);
   }), []);
 
   useEffect(() => window.allai.onHistoryProgress((progress) => {

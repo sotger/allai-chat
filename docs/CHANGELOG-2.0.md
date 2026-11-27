@@ -4,6 +4,38 @@ The 1.x changelog lives in `../CHANGELOG.md` and stays there. This file is for t
 2.0 line only: it is kept separate so that `main` and the `2.0` branch never fight
 over the top of the same file (see the branching section of the handoff).
 
+## 2.0.0-beta.2 — 2026-11-27
+
+Fixes and polish from the first round of testing.
+
+### Fixed
+
+- **The relay and snippet items no longer disappear inside a service's own
+  editor.** Selecting text in ChatGPT's canvas / artifact frame and right-clicking
+  gave a menu without *Send selection to* and *Save selection as snippet*,
+  because those items were hidden whenever the page reported the selection as
+  editable — which is exactly what a canvas document is. They now work on any
+  selection, in any frame. When the click's frame reports no selected text (a
+  sandboxed `iframe`), the menu asks the frames directly, the clicked one first,
+  instead of silently dropping the items.
+
+### Added
+
+- **Service badges in the menus.** *Send selection to*, *Paste into* and the clip
+  menus show the same coloured badge the sidebar uses, so two tabs of different
+  services are told apart at a glance. A native menu cannot draw text, so the
+  renderer draws the badges once at startup and hands them to the main process.
+- **Right-click menu on a clip** (snippets and live captures):
+  *Paste into ▸ · Rename… · Copy text · Append clipboard text · New clip from
+  clipboard · Delete clip*. A live capture gets *Take it now* and *Dismiss clip*
+  instead of rename/delete.
+- **Rename a snippet** from that menu: an inline editor opens in the row, Enter
+  saves, Escape cancels. `snippets/snippets.json` keeps the custom name.
+- **New clip from the clipboard**: the ＋ button in the Clips toolbar, and
+  *New clip from clipboard* in every clip menu.
+- *Append clipboard text* extends an existing snippet instead of creating another
+  one.
+
 ## 2.0.0-beta.1 — 2026-11-27
 
 First beta of the 2.0 line. Ships on top of 1.9.2 and is installed as a separate

@@ -102,6 +102,8 @@ interface AppStore {
   panelTab: RightPanelTab;
   snippets: Snippet[];
   liveClips: LiveClip[];
+  /** Snippet whose title is being edited inline; set from the clip menu. */
+  clipRename?: string;
   indexConfirmOpen: boolean;
   historyReport: HistoryReport | null;
 
@@ -143,6 +145,9 @@ interface AppStore {
   setLiveClips: (clips: LiveClip[]) => void;
   refreshSnippets: () => Promise<void>;
   refreshLiveClips: () => Promise<void>;
+  setClipRename: (id?: string) => void;
+  renameSnippet: (id: string, title: string) => Promise<void>;
+  addClipFromClipboard: () => Promise<void>;
   setIndexConfirmOpen: (open: boolean) => void;
   setHistoryReport: (report: HistoryReport | null) => void;
   refreshHistoryStats: () => Promise<void>;
@@ -199,6 +204,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   panelTab: initialPanelTab(),
   snippets: [],
   liveClips: [],
+  clipRename: undefined,
   indexConfirmOpen: false,
   historyReport: null,
 
@@ -322,6 +328,18 @@ export const useAppStore = create<AppStore>((set, get) => ({
   refreshLiveClips: async () => {
     const liveClips = await window.allai.getLiveClips();
     set({ liveClips });
+  },
+
+  setClipRename: (clipRename) => set({ clipRename }),
+
+  renameSnippet: async (id, title) => {
+    await window.allai.renameSnippet(id, title);
+    set({ snippets: await window.allai.getSnippets(), clipRename: undefined });
+  },
+
+  addClipFromClipboard: async () => {
+    await window.allai.addClipFromClipboard();
+    set({ snippets: await window.allai.getSnippets() });
   },
   setIndexConfirmOpen: (indexConfirmOpen) => set({ indexConfirmOpen }),
   setHistoryReport: (historyReport) => set({ historyReport }),

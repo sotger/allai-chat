@@ -5,8 +5,11 @@ import { v4 as uuid } from 'uuid';
 
 import {
   MAX_SNIPPETS,
+  SNIPPET_TITLE_MAX,
+  cleanClipText,
   createSnippet,
   normalizeSnippets,
+  snippetTitle,
   type Snippet
 } from '@shared/snippets';
 
@@ -60,6 +63,43 @@ export class SnippetStore {
     this.snippets = [snippet, ...this.snippets].slice(0, MAX_SNIPPETS);
     this.persist();
     return snippet;
+  }
+
+  /** Gives a clip a name of its own instead of the derived first line. */
+  rename(id: string, title: string): Snippet | undefined {
+    this.load();
+    const index = this.snippets.findIndex((snippet) => snippet.id === id);
+    if (index < 0) return undefined;
+    const current = this.snippets[index]!;
+    // An empty name falls back to the derived title rather than a blank row.
+    const next: Snippet = {
+      ...current,
+      title: title.trim()
+        ? title.trim().slice(0, SNIPPET_TITLE_MAX)
+        : snippetTitle(current.text),
+      updatedAt: new Date().toISOString()
+    };
+    this.snippets = [...this.snippets.slice(0, index), next, ...this.snippets.slice(index + 1)];
+    this.persist();
+    return next;
+  }
+
+  /** Adds clipboard text to the end of a clip (used by "Append clipboard text"). */
+  append(id: string, text: string): Snippet | undefined {
+    this.load();
+    const index = this.snippets.findIndex((snippet) => snippet.id === id);
+    if (index < 0) return undefined;
+    const extra = cleanClipText(text);
+    if (!extra) return undefined;
+    const current = this.snippets[index]!;
+    const next: Snippet = {
+      ...current,
+      text: cleanClipText(`${current.text}\n\n${extra}`),
+      updatedAt: new Date().toISOString()
+    };
+    this.snippets = [...this.snippets.slice(0, index), next, ...this.snippets.slice(index + 1)];
+    this.persist();
+    return next;
   }
 
   remove(id: string): boolean {
