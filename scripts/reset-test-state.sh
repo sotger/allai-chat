@@ -2,6 +2,7 @@
 # Puts ALLAI-CHAT back into "first launch" state:
 #   • quits the app and Safari (a running Safari rewrites its cookie file on quit)
 #   • removes the app profile in ~/Library/Application Support/ALLAI-CHAT
+#     (or ALLAI-CHAT 2.0 for the beta — see ALLAI_APP_NAME below)
 #   • removes Safari's cookie store (every site, one file)
 #
 # Destructive by design. It never touches anything outside the paths printed by
@@ -23,8 +24,11 @@
 #     ALLAI-CHAT, so the next launch is a true first run. It resets only this app.
 set -uo pipefail
 
-APP_NAME="ALLAI-CHAT"
-BUNDLE_ID="com.allaichat.app"
+# 2.0 beta: separate app bundle, bundle id and profile folder. Use
+#   ALLAI_APP_NAME="ALLAI-CHAT 2.0" ALLAI_BUNDLE_ID="com.allaichat.app.beta" \
+#     scripts/reset-test-state.sh --yes
+APP_NAME="${ALLAI_APP_NAME:-ALLAI-CHAT}"
+BUNDLE_ID="${ALLAI_BUNDLE_ID:-com.allaichat.app}"
 APP_BINARY="/Applications/${APP_NAME}.app/Contents/MacOS/${APP_NAME}"
 
 PROFILE_DIR="${HOME:?HOME is not set}/Library/Application Support/${APP_NAME}"

@@ -36,6 +36,17 @@ Fixes and polish from the first round of testing.
 - *Append clipboard text* extends an existing snippet instead of creating another
   one.
 
+### Docs and tooling
+
+- `scripts/generate-icon.mjs` now writes **both** icons when called without a
+  flag (`icon.png` and `icon-beta.png`); `--beta` writes only the beta one. The
+  PNGs are generated, not committed, so the release workflow had no way to
+  produce the 2.0 icon and would have failed to package the branch.
+- `scripts/reset-test-state.sh` accepts `ALLAI_APP_NAME` / `ALLAI_BUNDLE_ID`, so
+  the beta's profile and TCC grant can be reset without touching 1.x.
+- `docs/SIGNING.md` explains why betas are published as pre-releases and why
+  `artifactName` must not follow `productName`.
+
 ## 2.0.0-beta.1 — 2026-11-27
 
 First beta of the 2.0 line. Ships on top of 1.9.2 and is installed as a separate

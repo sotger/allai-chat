@@ -115,6 +115,26 @@ Behaviour:
 After the first signed release, macOS auto-updates work with no additional
 configuration.
 
+### Pre-releases and the update channel
+
+The 2.0 line is published from a branch (`2.0`) and its betas are **GitHub
+pre-releases**, which is what keeps them away from 1.x installations:
+
+- a tag containing a dash (`v2.0.0-beta.2`) sets
+  `prerelease: contains(github.ref_name, '-')` in `.github/workflows/release.yml`,
+  so the release is marked *pre-release*;
+- GitHub's `releases/latest` — queried by the macOS fallback updater **and** by
+  `electron-updater`'s `latest` channel — skips pre-releases and drafts, so 1.9.x
+  never offers a beta;
+- `artifactName` is pinned to `ALLAI-CHAT-${version}-${arch}.${ext}` even though
+  the beta's `productName` is "ALLAI-CHAT 2.0": the macOS updater looks for
+  `ALLAI-CHAT-<version>-<arch>.zip` by name, so a future **stable** 2.0 can still
+  update itself. Do not let `productName` leak into the artifact name.
+
+The beta is a separate application (`appId com.allaichat.app.beta`), so it has its
+own Full Disk Access grant and its own copy of `latest-mac.yml` handling; a beta
+never replaces the 1.x bundle.
+
 ## Windows code signing (optional)
 
 Windows builds are unsigned, so SmartScreen shows “More info → Run anyway” on
