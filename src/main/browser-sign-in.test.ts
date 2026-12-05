@@ -492,6 +492,14 @@ describe('sessionCookieFingerprint', () => {
       .toBe(sessionCookieFingerprint([cookie('__Secure-next-auth.session-token.0', 'JWT')], pattern));
   });
 
+  it('ignores the leading dot Electron adds to a domain cookie', () => {
+    // Electron normalizes ".chatgpt.com"; a CookieRecord read from Safari keeps
+    // "chatgpt.com". The same login must hash to the same key from both.
+    const electron = { ...cookie('__Secure-next-auth.session-token.0', 'JWT'), domain: '.chatgpt.com' };
+    const safari = { ...cookie('__Secure-next-auth.session-token.0', 'JWT'), domain: 'chatgpt.com' };
+    expect(sessionCookieFingerprint([electron], pattern)).toBe(sessionCookieFingerprint([safari], pattern));
+  });
+
   it('ignores cookies that are not the session and changes with the token', () => {
     const base = [cookie('oai-did', 'device'), cookie('__Secure-next-auth.session-token.0', 'OLD')];
     const fresh = [cookie('oai-did', 'device'), cookie('__Secure-next-auth.session-token.0', 'NEW')];

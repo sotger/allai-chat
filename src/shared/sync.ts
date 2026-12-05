@@ -1,4 +1,5 @@
 import { canonicalHistoryUrl, normalizeText, type HistoryEntry } from './history';
+import { PROVIDER_CONFIGS } from './providers';
 import type { ProviderId } from './types';
 
 /**
@@ -91,10 +92,10 @@ export const SYNC_FILE_SUFFIX = '.json';
 export const SYNC_FORMAT = 'allai-history';
 export const SYNC_FORMAT_VERSION = 1;
 
-const KNOWN_PROVIDERS = new Set<string>([
-  'chatgpt', 'claude', 'gemini', 'copilot', 'perplexity', 'deepseek', 'grok',
-  'huggingchat', 'kimi', 'glm', 'mistral', 'you', 'phind', 'poe', 'custom'
-]);
+// Every offered and retired provider, derived from the single config table so
+// a new service cannot be silently dropped when its history syncs in from
+// another machine.
+const KNOWN_PROVIDERS = new Set<string>(Object.keys(PROVIDER_CONFIGS));
 
 function isProviderId(value: unknown): value is ProviderId {
   return typeof value === 'string' && KNOWN_PROVIDERS.has(value);

@@ -17,7 +17,10 @@ export interface ParsedVersion {
 /** Accepts "1.2.3", "v1.2.3", "1.2.3-beta.1" and "1.2.3+build". */
 export function parseVersion(raw: string | undefined | null): ParsedVersion | undefined {
   const value = (raw ?? '').trim().replace(/^v/i, '');
-  const match = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:[-+]([0-9A-Za-z.-]+))?$/.exec(value);
+  // Prerelease (`-beta.1`) and build metadata (`+build.5`) are separate
+  // suffixes; only the first one affects ordering, and a release may carry
+  // both (`1.2.3-beta.1+build.5`).
+  const match = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(value);
   if (!match) return undefined;
   return {
     major: Number(match[1]),

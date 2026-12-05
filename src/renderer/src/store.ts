@@ -131,7 +131,6 @@ interface AppStore {
   setHistoryProgress: (progress: HistoryProgress) => void;
   setHistoryQueue: (queue: HistoryQueueSnapshot | null) => void;
   setSyncStatus: (status: SyncStatus | null) => void;
-  refreshSyncStatus: () => Promise<void>;
   syncHistoryNow: () => Promise<void>;
   chooseSyncFolder: () => Promise<void>;
   openSyncFolder: () => Promise<void>;
@@ -144,7 +143,6 @@ interface AppStore {
   openPanel: (tab: RightPanelTab) => void;
   setSnippets: (snippets: Snippet[]) => void;
   setHighlightSnippet: (id?: string) => void;
-  refreshSnippets: () => Promise<void>;
   setClipRename: (id?: string) => void;
   renameSnippet: (id: string, title: string) => Promise<void>;
   setSnippetColor: (id: string, color: SnippetColorId | null) => Promise<void>;
@@ -320,11 +318,6 @@ export const useAppStore = create<AppStore>((set, get) => ({
   setSnippets: (snippets) => set({ snippets }),
   setHighlightSnippet: (highlightSnippet) => set({ highlightSnippet }),
 
-  refreshSnippets: async () => {
-    const snippets = await window.allai.getSnippets();
-    set({ snippets });
-  },
-
   setClipRename: (clipRename) => set({ clipRename }),
 
   renameSnippet: async (id, title) => {
@@ -378,11 +371,6 @@ export const useAppStore = create<AppStore>((set, get) => ({
     await window.allai.clearHistory();
     set({ historyStats: defaultHistoryStats(), historyQueue: null });
     void get().syncHistoryNow();
-  },
-
-  refreshSyncStatus: async () => {
-    const syncStatus = await window.allai.getSyncStatus();
-    set({ syncStatus });
   },
 
   syncHistoryNow: async () => {

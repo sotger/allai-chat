@@ -39,16 +39,20 @@ export function createServiceTab(options: CreateTabOptions): ServiceTab {
     icon: provider.icon,
     createdAt: (options.now ?? new Date()).toISOString(),
     // A custom URL is very often not a chat service (a stem separator, a music
-    // generator); its job list would be harvested as "conversations". Built-in
-    // providers are chat services, so they stay indexed.
-    historyEnabled: provider.id !== 'custom'
+    // generator); its job list would be harvested as "conversations". The same
+    // holds for the built-in media generators, which opt out in their config;
+    // chat assistants stay indexed.
+    historyEnabled: provider.id === 'custom' ? false : provider.historyEnabled !== false
   };
 }
 
 /**
  * Whether this tab feeds the local history index. Tabs saved before the flag
- * existed have no value: built-in chat services stay on, custom URLs off.
+ * existed have no value: built-in chat services stay on, custom URLs and media
+ * generators stay off.
  */
 export function tabHistoryEnabled(tab: ServiceTab): boolean {
-  return tab.historyEnabled ?? tab.providerId !== 'custom';
+  if (tab.historyEnabled !== undefined) return tab.historyEnabled;
+  if (tab.providerId === 'custom') return false;
+  return getProviderConfig(tab.providerId).historyEnabled !== false;
 }

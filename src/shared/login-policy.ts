@@ -144,7 +144,10 @@ export interface CookieLike {
 
 /** Stable identity of a cookie, ignoring its value. */
 function cookieKey(cookie: CookieLike): string {
-  return `${cookie.domain ?? ''}|${cookie.path ?? '/'}|${cookie.name}`;
+  // Electron reports a domain cookie as ".example.com"; Safari's reader strips
+  // the dot. The same cookie must compare equal from both sources.
+  const domain = (cookie.domain ?? '').replace(/^\./, '').toLowerCase();
+  return `${domain}|${cookie.path ?? '/'}|${cookie.name}`;
 }
 
 /**

@@ -65,7 +65,13 @@ export function CookiesImportDialog({ tabId, onClose }: CookiesImportDialogProps
   if (!tabId || !tab) return null;
 
   const chooseFile = async (): Promise<void> => {
-    const pick = await window.allai.chooseCookieFile();
+    let pick: Awaited<ReturnType<typeof window.allai.chooseCookieFile>>;
+    try {
+      pick = await window.allai.chooseCookieFile();
+    } catch (err) {
+      setNotice(`Could not open the cookie file: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
     if (pick.canceled) return;
     setFileName(pick.name);
     if (pick.error === 'too-large') {
@@ -101,22 +107,28 @@ export function CookiesImportDialog({ tabId, onClose }: CookiesImportDialogProps
             ? `Safari has no session for ${result.host || host} yet — sign in there first.`
             : 'Could not read Safari cookies.'
       );
+    } catch (err) {
+      setNotice(`Could not read Safari cookies: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
     }
   };
 
   const startSafari = async (): Promise<void> => {
-    const result = await window.allai.startBrowserSignIn(tab.id);
-    if (!result.ok) {
-      setNotice(
-        result.reason === 'unsupported'
-          ? 'The Safari handoff is macOS-only. Use the cookie export below.'
-          : 'Could not start the Safari handoff for this tab.'
-      );
-      return;
+    try {
+      const result = await window.allai.startBrowserSignIn(tab.id);
+      if (!result.ok) {
+        setNotice(
+          result.reason === 'unsupported'
+            ? 'The Safari handoff is macOS-only. Use the cookie export below.'
+            : 'Could not start the Safari handoff for this tab.'
+        );
+        return;
+      }
+      setWaiting(true);
+    } catch (err) {
+      setNotice(`Could not start the Safari handoff: ${err instanceof Error ? err.message : String(err)}`);
     }
-    setWaiting(true);
   };
 
   const cancelWaiting = async (): Promise<void> => {

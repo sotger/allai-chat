@@ -59,7 +59,14 @@ export function sessionCookieFingerprint(
 ): string {
   const parts = cookies
     .filter((cookie) => pattern.test(cookie.name))
-    .map((cookie) => `${cookie.domain ?? ''}|${cookie.path ?? '/'}|${cookie.name}|${cookie.value}`)
+    // Electron normalizes a domain cookie as ".example.com", while Safari's
+    // store (and a `CookieRecord` read from it) drops the dot. Without this,
+    // the same login hashes to two different keys and a rejected session is
+    // imported again.
+    .map((cookie) => {
+      const domain = (cookie.domain ?? '').replace(/^\./, '').toLowerCase();
+      return `${domain}|${cookie.path ?? '/'}|${cookie.name}|${cookie.value}`;
+    })
     .sort();
   if (parts.length === 0) return '';
   return createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16);

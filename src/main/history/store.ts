@@ -70,10 +70,6 @@ export class HistoryStore {
     this.changeListener?.();
   }
 
-  get isLoaded(): boolean {
-    return this.loaded;
-  }
-
   load(): Promise<void> {
     if (this.loaded) return Promise.resolve();
     if (this.loading) return this.loading;

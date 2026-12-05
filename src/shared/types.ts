@@ -13,6 +13,13 @@ export type ProviderId =
   | 'you'
   | 'phind'
   | 'poe'
+  | 'suno'
+  | 'seedance'
+  | 'sora'
+  | 'midjourney'
+  | 'runway'
+  | 'kling'
+  | 'elevenlabs'
   | 'custom';
 
 export interface ProviderConfig {
@@ -53,6 +60,14 @@ export interface ProviderConfig {
    * (network error, a page instead of JSON) keeps the old behaviour.
    */
   sessionProbeUrl?: string;
+  /**
+   * Whether new tabs of this service join the local history index by default.
+   * Chat assistants are conversation-shaped, so they default to on. A media
+   * generator lists jobs instead of conversations (prompts, renders, songs),
+   * and the harvester cannot tell those rows from chats; such a service
+   * defaults to off and the tab can still be switched on by hand.
+   */
+  historyEnabled?: boolean;
 }
 
 /** One vertical tab: an isolated session running a single AI service. */

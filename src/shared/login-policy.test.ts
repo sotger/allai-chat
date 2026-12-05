@@ -108,4 +108,9 @@ describe('cookiesSatisfiedBy', () => {
     expect(cookiesSatisfiedBy([cookie('SID', 'v', 10)], [cookie('SID', 'v', 20)])).toBe(false);
     expect(cookiesSatisfiedBy([cookie('SID')], [cookie('NID')])).toBe(false);
   });
+
+  it('treats a leading dot as part of the domain spelling, not of the identity', () => {
+    // Safari's reader strips the dot; Electron's cookie API adds it back.
+    expect(cookiesSatisfiedBy([cookie('SID')], [{ ...cookie('SID'), domain: 'google.com' }])).toBe(true);
+  });
 });

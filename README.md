@@ -21,7 +21,9 @@ is still waiting to be read.
 
 ![ALLAI-CHAT main window](docs/screenshots/main.png)
 
-![Adding a service](docs/screenshots/add-service.png)
+![Adding a service: eleven chat assistants and seven media generators; Kimi and ChatGLM are gone from the board](docs/screenshots/add-service.png)
+
+![A media generator (Seedance) in its own isolated tab — media services are first-class tabs, with the history index off by default](docs/screenshots/seedance.jpg)
 
 ![Settings: appearance, interface size, history search and sync](docs/screenshots/settings.png)
 
@@ -45,6 +47,22 @@ is still waiting to be read.
   click.
 - **Isolated sessions** — every tab runs in its own Electron partition with its
   own cookies and storage. Add the same service twice to use two accounts.
+- **Chat assistants and media generators** — Suno, Seedance, Sora, Midjourney,
+  Runway, Kling and ElevenLabs live in the same vertical tabs and isolated
+  profiles as the chat services, and can be opened twice for two accounts. They
+  start with the local history index off, because a song or render list is not a
+  conversation list; the tab menu can switch indexing on for them. Kimi and
+  ChatGLM were retired from the board — tabs saved by an older build still open
+  and keep their sessions.
+- **Snippets and relay** — select text in any service, right-click, and choose
+  **Save selection as snippet** or **Send selection to ▸**. Relay pastes the text
+  into another tab's composer exactly as selected (no prefix, nothing is sent
+  until you press Enter), verifies the insert and brings the receiving tab
+  forward. Saved text lives in the right-hand **Snippets** panel
+  (`Cmd/Ctrl+Shift+L`): eight colours via right-click → **Colour ▸**, rename,
+  copy, append, delete, and a read-only hover viewer with the full text. Snippets
+  are stored locally in `snippets/snippets.json` and stay out of the cloud
+  history sync.
 - **Google and Microsoft sign-in work** — sign-in popups are real browser
   popups that share the tab's session, so OAuth callbacks and `window.opener`
   messaging work. Grok, Claude and Clerk-based services return to the app
@@ -126,7 +144,43 @@ is still waiting to be read.
   It only talks to the services you open and checks GitHub Releases for updates.
 
 Included services: ChatGPT, Claude, Gemini, Copilot, Perplexity, DeepSeek, Grok,
-HuggingChat, Kimi, ChatGLM, Mistral Vibe, Phind, Poe, plus any custom URL.
+HuggingChat, Mistral Vibe, Phind, Poe, Suno, Seedance, Sora, Midjourney, Runway,
+Kling, ElevenLabs, plus any custom URL. Chat assistants feed the local history
+index; the media generators are left out of it by default, because their job
+lists are not conversations.
+
+## Fixed in 2.0
+
+The full list with dates lives in [`docs/CHANGELOG-2.0.md`](docs/CHANGELOG-2.0.md).
+The user-visible fixes in the current 2.0 build:
+
+- **A rejected browser session is not imported again.** Safari and Electron spell
+  a cookie domain differently (`.chatgpt.com` vs `chatgpt.com`), so the
+  fingerprint of the login the service had just refused never matched and the
+  same dead session was handed back forever. Domains are normalised before
+  comparing and hashing; ChatGPT is also asked once via `/api/auth/session`.
+- **A closed tab stops working in the background.** Its pending capture and its
+  Safari sign-in watcher are cancelled on close, so a deleted tab can no longer
+  re-appear as a history row or write cookies into the profile that was just
+  wiped.
+- **The queue panel counts the whole queue.** After a run scoped to one service,
+  the idle summary used that run's remaining count (often 0) while the list still
+  had rows from other services; a row that fails to open no longer stays a
+  spinner forever.
+- **Find in page keeps the term when you switch services** and searches it in the
+  new tab; a failed history estimate says *could not count* instead of claiming
+  nothing is waiting.
+- **The macOS updater survives a failed write** (disk full, unreadable temp
+  folder) and reports it, instead of crashing the main process or installing a
+  silently truncated file.
+- **Build metadata is not a prerelease**: `1.8.0+build.5` no longer compares as
+  older than `1.8.0`, and `1.8.0-beta.1+build.5` parses, so a real update is not
+  hidden.
+- **Local services on different ports keep separate history rows**
+  (`localhost:3000` and `localhost:4000` used to share one entry id).
+- **A window saved on a disconnected display reopens where it can be seen**, and
+  the 1.x → *ALLAI-CHAT* data-folder migration no longer runs inside the 2.0
+  profile.
 
 ## Install
 
@@ -424,6 +478,7 @@ failing silently.
 | `Cmd/Ctrl+F` | Find in page |
 | `Cmd/Ctrl+Shift+F` | Search all services |
 | `Cmd/Ctrl+Shift+U` | Unindexed conversations panel |
+| `Cmd/Ctrl+Shift+L` | Snippets panel |
 | `Cmd/Ctrl+Shift+Enter` | Send a prompt to all services |
 | `Cmd/Ctrl+Plus` / `-` / `0` | Zoom in / out / reset |
 | `Cmd/Ctrl+J` | Downloads |

@@ -10,6 +10,7 @@ import {
   nativeImage,
   type NativeImage,
   nativeTheme,
+  screen,
   session,
   shell,
   type WebContents
@@ -170,6 +171,9 @@ function scheduleCapture(contents: WebContents): void {
     void (async () => {
       const page = await capturePage(contents);
       if (!page) return;
+      // The tab can be closed while the page is being read; a late upsert would
+      // bring back a row the removal just deleted.
+      if (!state.tabs.some((item) => item.id === tab.id)) return;
       const entry = toHistoryEntry(tab, page);
       if (entry) historyStore.upsert(entry);
     })();
@@ -191,6 +195,7 @@ async function harvestTab(contents: WebContents, force = false): Promise<number>
   lastHarvestAt.set(tab.id, Date.now());
 
   const links = await harvestTitles(contents);
+  if (!state.tabs.some((item) => item.id === tab.id)) return 0;
   const indexed = historyStore.indexedChatKeys(tab.id);
   let added = 0;
   for (const link of links) {
@@ -216,7 +221,16 @@ function getWindowBoundsPath(): string {
 
 function loadWindowBounds(): Partial<WindowBounds> {
   try {
-    return JSON.parse(fs.readFileSync(getWindowBoundsPath(), 'utf-8'));
+    const saved = JSON.parse(fs.readFileSync(getWindowBoundsPath(), 'utf-8')) as Partial<WindowBounds>;
+    const { x, y, width, height } = saved;
+    if (typeof x !== 'number' || typeof y !== 'number'
+      || typeof width !== 'number' || typeof height !== 'number') return saved;
+    // A display can be disconnected between launches; a window restored fully
+    // outside every screen cannot be found or dragged back.
+    const area = screen.getDisplayMatching({ x, y, width, height }).workArea;
+    const overlaps = x < area.x + area.width - 80 && x + width > area.x + 80
+      && y < area.y + area.height - 40 && y + height > area.y + 40;
+    return overlaps ? saved : { ...saved, x: undefined, y: undefined };
   } catch {
     return {};
   }
@@ -302,8 +316,12 @@ function buildQueueSnapshot(): HistoryQueueSnapshot {
 function migrateLegacyData(): void {
   try {
     const appData = app.getPath('appData');
+    const current = app.getPath('userData');
+    // Only the 1.x profile is called "ALLAI-CHAT". The beta owns a separate
+    // "ALLAI-CHAT 2.0" folder and must not rename another app's data — that
+    // would hand 1.x's cookies to a folder it never reads and leave 2.0 empty.
+    if (path.basename(current) !== 'ALLAI-CHAT') return;
     const legacy = path.join(appData, 'allai-chat');
-    const current = path.join(appData, 'ALLAI-CHAT');
     // On case-insensitive filesystems both paths point at the same folder.
     if (!fs.existsSync(legacy) || fs.existsSync(current)) return;
     fs.renameSync(legacy, current);
@@ -460,6 +478,14 @@ function removeTab(tabId: string): void {
   // The tab owned its own isolated profile — wipe it so credentials don't
   // linger on disk once the tab is gone.
   rejectedSafariSessions.delete(tabId);
+  browserSignInStartedAt.delete(tabId);
+  cancelBrowserSignIn(tabId);
+  const pendingCapture = captureTimers.get(tabId);
+  if (pendingCapture) {
+    clearTimeout(pendingCapture);
+    captureTimers.delete(tabId);
+  }
+  lastHarvestAt.delete(tabId);
   const ses = session.fromPartition(tab.partition);
   configuredPartitions.delete(tab.partition);
   void ses.clearStorageData().catch(() => undefined);

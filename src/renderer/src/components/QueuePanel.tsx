@@ -96,7 +96,11 @@ export function QueuePanel() {
 
   const groups = queue?.groups ?? [];
   const needle = filter.trim().toLowerCase();
-  const remaining = progress.queueRemaining ?? queue?.queued ?? 0;
+  // `queueRemaining` is scoped to the last run, which can be a single service;
+  // while no run is active the queue snapshot is the only whole-panel truth.
+  const remaining = progress.running
+    ? progress.queueRemaining ?? queue?.queued ?? 0
+    : queue?.queued ?? stats.withoutText;
   const initial = progress.queueInitial ?? remaining;
   const runSaved = progress.runSaved ?? 0;
   const runFailed = progress.runFailed ?? 0;
@@ -115,15 +119,27 @@ export function QueuePanel() {
 
   const openItem = async (item: HistoryQueueItem): Promise<void> => {
     setOpening((previous) => new Set(previous).add(item.id));
-    await setActiveTab(item.tabId);
-    await window.allai.openHistoryEntry(item.tabId, item.url);
-    window.setTimeout(() => {
+    try {
+      await setActiveTab(item.tabId);
+      await window.allai.openHistoryEntry(item.tabId, item.url);
+      // The capture that follows removes the row; keep the spinner long enough
+      // to show that something is happening.
+      window.setTimeout(() => {
+        setOpening((previous) => {
+          const next = new Set(previous);
+          next.delete(item.id);
+          return next;
+        });
+      }, 12_000);
+    } catch (error) {
+      // Otherwise the row would stay a disabled spinner for the whole session.
       setOpening((previous) => {
         const next = new Set(previous);
         next.delete(item.id);
         return next;
       });
-    }, 12_000);
+      setNotice(`Could not open that conversation: ${error instanceof Error ? error.message : String(error)}`);
+    }
   };
 
   const refreshList = async (): Promise<void> => {

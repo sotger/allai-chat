@@ -127,8 +127,6 @@ function TopBar() {
 
   const activeDownloads = downloads.filter((item) => item.state === 'progressing').length;
 
-  const webview = (): Electron.WebviewTag | undefined => webviewRegistry.get(activeTabId);
-
   return (
     <header className="top-bar">
       <div className="nav-group">
@@ -190,10 +188,12 @@ function TopBar() {
         >{'\u2315'}</button>
         <button
           className="icon-button"
-          onClick={() => {
-            const url = webview()?.getURL();
+          onClick={() => withWebview(activeTabId, (wv) => {
+            // getURL() throws before the webview is attached and dom-ready;
+            // withWebview is the one place that knows whether it is callable.
+            const url = wv.getURL();
             if (url) void openExternal(url);
-          }}
+          })}
           title="Open page in system browser"
         >{'\u2197'}</button>
       </div>
@@ -205,27 +205,55 @@ function FindBar() {
   const open = useAppStore((s) => s.findOpen);
   const activeTabId = useAppStore((s) => s.activeTabId);
   const findQuery = useAppStore((s) => s.findQuery);
+  const setFindQuery = useAppStore((s) => s.setFindQuery);
   const setFindOpen = useAppStore((s) => s.setFindOpen);
   const [query, setQuery] = useState('');
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const queryRef = useRef(query);
+  const lastTabRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!open) {
-      withWebview(activeTabId, (wv) => wv.stopFindInPage('clearSelection'));
-      setQuery('');
-      return;
-    }
+    queryRef.current = query;
+  }, [query]);
 
+  // Closing the bar ends the find session and drops the term.
+  useEffect(() => {
+    if (open) return;
+    withWebview(activeTabId, (wv) => wv.stopFindInPage('clearSelection'));
+    setQuery('');
+    lastTabRef.current = null;
+  }, [open, activeTabId]);
+
+  // Global search hands one query over. Take it once and search it, then clear
+  // the store flag so reopening the bar does not resurrect an old term.
+  useEffect(() => {
+    if (!open || !findQuery) return;
     setQuery(findQuery);
+    setFindQuery('');
     inputRef.current?.focus();
     inputRef.current?.select();
-
-    if (!findQuery) return;
     const timer = setTimeout(() => {
       withWebview(activeTabId, (wv) => wv.findInPage(findQuery, { forward: true }));
     }, 160);
     return () => clearTimeout(timer);
-  }, [open, findQuery, activeTabId]);
+  }, [open, findQuery, activeTabId, setFindQuery]);
+
+  // Opening focuses the field. Switching services keeps what was typed and
+  // searches it in the new page — the old version re-seeded from the store on
+  // every tab change and wiped the term.
+  useEffect(() => {
+    if (!open) return;
+    const switched = lastTabRef.current !== null && lastTabRef.current !== activeTabId;
+    lastTabRef.current = activeTabId;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+    const term = queryRef.current;
+    if (!switched || !term) return;
+    const timer = setTimeout(() => {
+      withWebview(activeTabId, (wv) => wv.findInPage(term, { forward: true }));
+    }, 160);
+    return () => clearTimeout(timer);
+  }, [open, activeTabId]);
 
   if (!open) return null;
 

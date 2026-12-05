@@ -492,17 +492,24 @@ export class HistoryBackfill {
   }
 
   private async load(contents: WebContents, url: string): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
         contents.loadURL(url),
-        sleep(LOAD_TIMEOUT_MS).then(() => {
-          if (!contents.isDestroyed()) contents.stop();
-          throw new Error('timeout');
+        new Promise<never>((_resolve, reject) => {
+          // Clear the timer on success: a leftover 25 s timeout would call
+          // `stop()` while the *next* conversation is still loading.
+          timer = setTimeout(() => {
+            if (!contents.isDestroyed()) contents.stop();
+            reject(new Error('timeout'));
+          }, LOAD_TIMEOUT_MS);
         })
       ]);
       return true;
     } catch {
       return false;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
   /**

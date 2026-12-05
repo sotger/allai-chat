@@ -73,6 +73,14 @@ describe('tabHistoryEnabled', () => {
     const { historyEnabled: _flag, ...legacy } = tab;
     expect(tabHistoryEnabled(legacy)).toBe(true);
   });
+
+  it('keeps a media generator out of the index by default', () => {
+    // Suno and Seedance list songs and renders, not conversations.
+    const tab = createServiceTab({ id: 'tab-8', providerId: 'suno', existingCount: 0 });
+    expect(tab.historyEnabled).toBe(false);
+    expect(tabHistoryEnabled(tab)).toBe(false);
+    expect(tabHistoryEnabled({ ...tab, historyEnabled: true })).toBe(true);
+  });
 });
 
 describe('normalizeServiceUrl', () => {

@@ -50,6 +50,18 @@ Changes made after the second beta test round.
 - **Insertion is verified.** `broadcastPrompt` reads the composer back after
   `insertText` and reports `confirmed` in `BroadcastResult`; a composer that
   cannot be read is reported as unconfirmed rather than as success.
+- **The service board follows the tools in use.** *Add service* no longer offers
+  Kimi and ChatGLM (existing tabs still resolve, load and keep their sessions)
+  and now offers Suno, Seedance, Sora, Midjourney, Runway, Kling and ElevenLabs.
+  The media generators open the same isolated profile as any chat service but
+  start with the local history index off — their job list is not a conversation
+  list — and the tab menu can switch indexing on for them. Suno still trips the
+  session-replay problem described in the README; the ↗ button opens it in the
+  browser.
+- **History sync accepts every known provider.** The importer took its list of
+  valid service ids from a hand-written copy, so a provider missing from that
+  copy would be dropped when a history file arrived from another machine; it now
+  reads the single provider table.
 
 ### Fixed
 
@@ -69,10 +81,42 @@ Changes made after the second beta test round.
   stem separator, showed its old separation jobs as "unread conversations" (18
   rows titled *Demo*), because the harvester cannot tell a job list from a chat
   list. `ServiceTab.historyEnabled` now defaults to **on for built-in chat
-  services and off for custom URLs**, and the tab context menu has
-  *Index this service’s history* to switch it either way. Turning it off removes
-  that tab's title-only rows — they carry no text, so nothing the user wrote is
-  lost.
+  services, off for custom URLs and for the built-in media generators**, and the
+  tab context menu has *Index this service’s history* to switch it either way.
+  Turning it off removes that tab's title-only rows — they carry no text, so
+  nothing the user wrote is lost.
+- **The login fingerprint compares the same cookie from both sources.** Electron
+  normalizes a domain cookie with a leading dot (`.chatgpt.com`) while Safari's
+  reader strips it (`chatgpt.com`), so for services that set `Domain=` the two
+  fingerprints could never match and the exact session the service had just
+  rejected was imported again. Domains are normalized before hashing (and before
+  comparing Google cookies against a tab's jar).
+- **Closing a tab cancels its pending work.** A Safari handoff watcher kept
+  polling for up to ten minutes after the tab was gone and imported cookies into
+  the wiped profile, and a capture scheduled two seconds earlier could re-add a
+  history row right after the tab's rows were deleted. Both are cancelled on
+  close, and a late capture checks that the tab still exists.
+- **The queue panel counts the whole queue again.** After a run scoped to one
+  service, the idle summary showed that run's remaining count (often 0) while the
+  list below still had rows from other services; the idle summary now comes from
+  the queue snapshot.
+- **Find in page keeps the term when you switch services**, searches it in the
+  new page, and no longer resurrects an old global-search term every time the bar
+  is reopened. A failed history estimate says *could not count* instead of
+  claiming the queue is empty, and a row that fails to open no longer stays a
+  spinner forever.
+- **The macOS updater survives a failed write.** A disk-full or unreadable temp
+  folder during *Download and Install* produced an uncaught stream error (a crash
+  dialog) or a silently truncated file; the failure is now reported as a normal
+  update error.
+- **Build metadata is not a prerelease.** `1.8.0+build.5` compared as older than
+  `1.8.0`, and `1.8.0-beta.1+build.5` did not parse at all, which could hide a
+  real update or offer a downgrade.
+- **Local services on different ports keep separate history rows.**
+  `canonicalHistoryUrl` dropped the port, so `localhost:3000` and `localhost:4000`
+  shared an entry id and overwrote each other.
+- **A window saved on a disconnected display opens where it can be seen**, and
+  the 1.x → *ALLAI-CHAT* data-folder migration no longer runs in the 2.0 profile.
 
 ## 2.0.0-beta.2 — 2026-11-27
 

@@ -55,6 +55,12 @@ describe('canonicalHistoryUrl', () => {
     expect(a).toBe(b);
   });
 
+  it('keeps the port so two local services do not share an id', () => {
+    expect(canonicalHistoryUrl('http://localhost:3000/a')).toBe('http://localhost:3000/a');
+    expect(historyId('tab', 'http://localhost:3000/a'))
+      .not.toBe(historyId('tab', 'http://localhost:4000/a'));
+  });
+
   it('separates tabs', () => {
     expect(historyId('one', 'https://x.test/c/abc')).not.toBe(historyId('two', 'https://x.test/c/abc'));
   });

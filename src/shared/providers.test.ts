@@ -34,4 +34,17 @@ describe('provider configs', () => {
   it('provider ids are unique in the list', () => {
     expect(new Set(PROVIDER_LIST).size).toBe(PROVIDER_LIST.length);
   });
+
+  it('does not offer retired providers anywhere on the board', () => {
+    for (const id of RETIRED_PROVIDER_LIST) {
+      expect(PROVIDER_LIST).not.toContain(id);
+    }
+  });
+
+  it('keeps media generators out of the history index', () => {
+    for (const id of ['suno', 'seedance', 'sora', 'midjourney', 'runway', 'kling', 'elevenlabs'] as const) {
+      expect(PROVIDER_CONFIGS[id].historyEnabled).toBe(false);
+    }
+    expect(PROVIDER_CONFIGS.chatgpt.historyEnabled).toBeUndefined();
+  });
 });

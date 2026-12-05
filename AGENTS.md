@@ -28,6 +28,8 @@ Electron-приложение для macOS: несколько AI-сервисо
 - Не печатать содержимое куки, токенов и keychain; не логировать секреты.
 - Не запускать `npm install` / обновление зависимостей, если об этом не просили.
 - Правки минимальные, по задаче; чужие изменения в рабочем дереве не откатывать.
+- Подагентам давать точные файлы и диапазоны строк, а не целые папки (`src/**`):
+  обзор двух папок стоил около 500k токенов. Один подагент — один узкий вопрос.
 
 ## Handoff
 
@@ -51,44 +53,55 @@ Electron-приложение для macOS: несколько AI-сервисо
 
 ### Старт («продолжаем»)
 
-1. Прочитай снимок `handoffs/allai-chat_state.md` (не больше 200 строк). Если файла
-   нет — создай его из верхней записи архива и `git status`.
-2. Если `AGENTS.md` этого проекта ещё не в инструкциях — прочитай его.
-3. Выполни `git -C ~/Developer/allai-chat status -sb` и
-   `git -C ~/Developer/allai-chat log --oneline -3`.
-4. Сверь снимок с реальностью: ветка, HEAD, грязное дерево, установленная версия.
-   Расхождения назови и сразу поправь снимок.
-5. Ответь тремя блоками: где стоим; следующие шаги; расхождения. Код не трогай,
-   жди задачу.
+Один шаг сбора данных, без исследования. В одном ответе вызови параллельно:
+
+1. `read` файла `handoffs/allai-chat_state.md` (limit 200).
+2. `read` файла `~/Developer/allai-chat/AGENTS.md` — только если его нет в инструкциях.
+3. `bash`:
+
+```sh
+cd ~/Developer/allai-chat || exit 1
+echo "== git"; git status -sb; git log --oneline -3
+echo "== version"; node -p "require('./package.json').version"
+echo "== beta"; /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "/Applications/ALLAI-CHAT 2.0.app/Contents/Info.plist" 2>/dev/null || echo missing
+echo "== 1x"; /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "/Applications/ALLAI-CHAT.app/Contents/Info.plist" 2>/dev/null || echo missing
+```
+
+Потом ответь тремя блоками: где стоим; следующие шаги; расхождения. Код не трогай.
+
+В старте запрещено: `ls`, `git branch -vv`, список тегов, чтение CHANGELOG, чтение
+архива, повторное чтение `AGENTS.md`. Если данных не хватает — скажи, чего не
+хватает, но не исследуй.
 
 ### Финиш («заканчиваем»)
 
-1. Собери факты: `git -C ... status --porcelain`, `git -C ... diff --stat`,
-   `git -C ... log --oneline -3`.
+1. Один `bash` со всеми фактами:
+
+```sh
+cd ~/Developer/allai-chat || exit 1
+git status --porcelain; echo "== diff"; git diff --stat
+echo "== log"; git log --oneline -3
+echo "== version"; node -p "require('./package.json').version"
+/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "/Applications/ALLAI-CHAT 2.0.app/Contents/Info.plist" 2>/dev/null || echo missing
+echo "== junk"; git status --porcelain | grep '^??' || true; ls -d .playwright-mcp 2>/dev/null; find . -maxdepth 1 \( -name '*.log' -o -name '*.dmg' \) 2>/dev/null
+```
+
 2. Если менялись `src/**`, `package.json`, `electron.vite.config.ts` или
-   `scripts/**` — прогони `npm --prefix ~/Developer/allai-chat run typecheck` и
-   `npm --prefix ~/Developer/allai-chat test`, запомни числа. Если менялись только
-   `docs/**`, `AGENTS.md` или handoff — пропусти и так и скажи.
-3. Если менялось пользовательское поведение — проверь `docs/CHANGELOG-2.0.md` и
-   допиши запись, если её нет.
-4. Проверь мусор в репозитории: untracked-файлы, `.playwright-mcp`, логи, DMG вне
-   `dist-electron`. Перечисли, но не удаляй без просьбы.
-5. Коммит — только если в триггере есть «с коммитом»: `git add -A` и осмысленное
-   сообщение. Пуш — только при «и пушем». Иначе ничего не коммить и не пушить.
-6. Перезапиши снимок по факту после коммита: ветка, HEAD, дерево, установленная
-   версия, тесты, что сделано, следующие 3 шага, решения, грабли. Без истории.
-7. Добавь в архив запись сразу после шапки: дата и короткое название; 3–5 строк
-   статуса (что сделано, тесты, состояние git) и дайджест на 10–15 строк — о чём
-   говорили, что решили, что отложили и почему. Не пересказывать код и коммиты:
-   только то, чего нет в git и CHANGELOG.
-8. Сверь снимок, CHANGELOG и git между собой; расхождения исправь в снимке.
-9. Ответ: 5–7 пунктов отчёта. Явно укажи «закоммичено / не закоммичено», числа
-   тестов и следующие шаги.
+   `scripts/**` — один `bash`: `npm --prefix ~/Developer/allai-chat run typecheck`,
+   затем `npm --prefix ~/Developer/allai-chat test`. Иначе пропусти и скажи.
+3. Если менялось пользовательское поведение — допиши `docs/CHANGELOG-2.0.md`.
+4. Коммит — только при «с коммитом»: `git add -A` и осмысленное сообщение. Пуш —
+   только при «и пушем». Иначе ничего не коммить и не пушить.
+5. Одним шагом: перезапиши снимок (`write`) и вставь запись в архив (`edit`) сразу
+   после шапки — дата, 3–5 строк статуса и дайджест 10–15 строк.
+6. Сверь снимок, CHANGELOG и git; расхождения исправь в снимке.
+7. Ответ: 5–7 пунктов. Явно «закоммичено / не закоммичено», тесты, следующие шаги.
 
 ## Отладка UI
 
-- Веб-флоу (логины, редиректы, 400): Playwright MCP. Смотреть console и network,
-  скриншоты у пользователя не запрашивать.
+- Веб-флоу (логины, редиректы, 400): Playwright MCP. Инструменты браузера работают
+  в режиме on-demand: сначала вызови `mcp__playwright__load_tools` и загрузи нужные,
+  потом действуй. Смотреть console и network, скриншоты у пользователя не запрашивать.
 - Само приложение (Electron): Computer Use (`cua_run_code`), приложение
   `ALLAI-CHAT 2.0`.
 - Лог логинов: `~/Library/Application Support/ALLAI-CHAT 2.0/browser-sign-in.log`.

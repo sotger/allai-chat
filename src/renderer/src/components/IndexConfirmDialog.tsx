@@ -12,15 +12,22 @@ export function IndexConfirmDialog() {
   const activeTabId = useAppStore((state) => state.activeTabId);
 
   const [estimate, setEstimate] = useState<HistoryEstimate | null>(null);
+  const [estimateFailed, setEstimateFailed] = useState(false);
   const [starting, setStarting] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setEstimate(null);
+    setEstimateFailed(false);
     setStarting(false);
     void window.allai.estimateHistoryIndex()
       .then(setEstimate)
-      .catch(() => setEstimate({ candidates: 0, estimatedMs: 0, services: [] }));
+      .catch(() => {
+        // Do not dress a failed count up as "nothing is waiting": the queue can
+        // be non-empty and the user would skip a run they actually need.
+        setEstimate({ candidates: 0, estimatedMs: 0, services: [] });
+        setEstimateFailed(true);
+      });
   }, [open]);
 
   if (!open) return null;
@@ -63,9 +70,11 @@ export function IndexConfirmDialog() {
         <div className="index-confirm-estimate">
           {estimate === null
             ? 'Counting conversations…'
-            : estimate.candidates === 0
-              ? 'Nothing is waiting in the queue for these services right now.'
-              : `${estimate.candidates.toLocaleString()} conversation${estimate.candidates === 1 ? '' : 's'} across ${queuedServices.length} service${queuedServices.length === 1 ? '' : 's'} — roughly ${formatDuration(estimate.estimatedMs)}.`}
+            : estimateFailed
+              ? 'Could not count the queue — start anyway and the run will read what it finds.'
+              : estimate.candidates === 0
+                ? 'Nothing is waiting in the queue for these services right now.'
+                : `${estimate.candidates.toLocaleString()} conversation${estimate.candidates === 1 ? '' : 's'} across ${queuedServices.length} service${queuedServices.length === 1 ? '' : 's'} — roughly ${formatDuration(estimate.estimatedMs)}.`}
           {queuedServices.length > 1 && (
             <span className="index-confirm-breakdown">
               {queuedServices.slice(0, 8).map((item) => `${item.service} ${item.candidates}`).join(' · ')}

@@ -185,7 +185,6 @@ export interface ClipInsertResult {
 
 export type MenuAction =
   | 'add-tab'
-  | 'close-tab'
   | 'reload'
   | 'force-reload'
   | 'find'
@@ -195,8 +194,6 @@ export type MenuAction =
   | 'settings'
   | 'queue'
   | 'snippets'
-  | 'next-tab'
-  | 'prev-tab'
   | 'zoom-in'
   | 'zoom-out'
   | 'zoom-reset';

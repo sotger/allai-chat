@@ -130,6 +130,72 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
     icon: 'Po',
     newChatUrl: 'https://poe.com/'
   },
+  suno: {
+    id: 'suno',
+    displayName: 'Suno',
+    url: 'https://suno.com',
+    color: '#ef4444',
+    icon: 'Su',
+    // The song editor, not the profile page: `suno.com/create` is where a
+    // prompt field exists, so relay and "send to" land somewhere usable.
+    newChatUrl: 'https://suno.com/create',
+    // Music jobs, not conversations — keep new tabs out of the history index.
+    historyEnabled: false
+  },
+  seedance: {
+    id: 'seedance',
+    displayName: 'Seedance',
+    url: 'https://www.seedance.ai',
+    color: '#06b6d4',
+    icon: 'Sd',
+    newChatUrl: 'https://www.seedance.ai/en/text-to-video-ai',
+    historyEnabled: false
+  },
+  sora: {
+    id: 'sora',
+    displayName: 'Sora',
+    url: 'https://sora.chatgpt.com',
+    color: '#0ea5e9',
+    icon: 'So',
+    newChatUrl: 'https://sora.chatgpt.com/',
+    historyEnabled: false
+  },
+  midjourney: {
+    id: 'midjourney',
+    displayName: 'Midjourney',
+    url: 'https://www.midjourney.com',
+    color: '#5865f2',
+    icon: 'Mj',
+    newChatUrl: 'https://www.midjourney.com/imagine',
+    historyEnabled: false
+  },
+  runway: {
+    id: 'runway',
+    displayName: 'Runway',
+    url: 'https://app.runwayml.com',
+    color: '#10b981',
+    icon: 'Rw',
+    newChatUrl: 'https://app.runwayml.com/',
+    historyEnabled: false
+  },
+  kling: {
+    id: 'kling',
+    displayName: 'Kling',
+    url: 'https://kling.ai/app',
+    color: '#f43f5e',
+    icon: 'Kl',
+    newChatUrl: 'https://kling.ai/app/',
+    historyEnabled: false
+  },
+  elevenlabs: {
+    id: 'elevenlabs',
+    displayName: 'ElevenLabs',
+    url: 'https://elevenlabs.io',
+    color: '#d946ef',
+    icon: 'El',
+    newChatUrl: 'https://elevenlabs.io/app/speech-synthesis',
+    historyEnabled: false
+  },
   custom: {
     id: 'custom',
     displayName: 'Custom URL',
@@ -141,14 +207,17 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
 
 export const PROVIDER_LIST: ProviderId[] = [
   'chatgpt', 'claude', 'gemini', 'copilot', 'perplexity', 'deepseek', 'grok', 'huggingchat',
-  'kimi', 'glm', 'mistral', 'phind', 'poe', 'custom'
+  'mistral', 'phind', 'poe', 'suno', 'seedance', 'sora', 'midjourney', 'runway', 'kling',
+  'elevenlabs', 'custom'
 ];
 
 /**
  * Providers that are no longer offered in "Add service" but must stay in
- * PROVIDER_CONFIGS so tabs saved by older versions still resolve.
+ * PROVIDER_CONFIGS so tabs saved by older versions still resolve: You.com
+ * stopped accepting new Chat subscribers, while Kimi and ChatGLM were retired
+ * in 2.0 as unused.
  */
-export const RETIRED_PROVIDER_LIST: ProviderId[] = ['you'];
+export const RETIRED_PROVIDER_LIST: ProviderId[] = ['you', 'kimi', 'glm'];
 
 export function getProviderConfig(id: ProviderId): ProviderConfig {
   return PROVIDER_CONFIGS[id] ?? PROVIDER_CONFIGS.custom;

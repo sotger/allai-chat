@@ -285,9 +285,16 @@ async function downloadFile(asset: ReleaseAsset, target: string, version: string
   const stream = createWriteStream(target);
   let received = 0;
   let lastPercent = -1;
+  // A failing write emits 'error' on the stream; without a listener that event
+  // is uncaught and takes the main process down. Keep the failure instead and
+  // surface it once the file is closed. (`end()`'s callback never receives an
+  // error argument, so it cannot be used for this.)
+  let writeError: Error | undefined;
+  stream.on('error', (error) => { writeError = error; });
 
   try {
     for (;;) {
+      if (writeError) throw writeError;
       const { done, value } = await reader.read();
       if (done) break;
       if (!value) continue;
@@ -300,10 +307,13 @@ async function downloadFile(asset: ReleaseAsset, target: string, version: string
         sendUpdateStatus({ state: 'downloading', version, percent });
       }
     }
-  } finally {
-    await new Promise<void>((resolve, reject) => {
-      stream.end((error?: Error | null) => (error ? reject(error) : resolve()));
-    });
+    stream.end();
+    // Rejects when the stream emitted 'error'; resolves after the data is
+    // flushed to disk.
+    await once(stream, 'finish');
+  } catch (error) {
+    stream.destroy();
+    throw error instanceof Error ? error : new Error(String(error));
   }
 
   if (total > 0 && received < total) {

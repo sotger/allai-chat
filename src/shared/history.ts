@@ -199,7 +199,10 @@ export function canonicalHistoryUrl(raw: string): string {
   try {
     const url = new URL(raw);
     url.hash = '';
-    const host = url.hostname.toLowerCase();
+    // `host`, not `hostname`: a custom service on localhost:3000 and one on
+    // localhost:4000 are different conversations. The default port is dropped
+    // by URL itself.
+    const host = url.host.toLowerCase();
     const path = url.pathname.replace(/\/+$/, '');
     const search = url.searchParams.get('q') ? `?q=${url.searchParams.get('q')}` : '';
     return `${url.protocol}//${host}${path}${search}`;
