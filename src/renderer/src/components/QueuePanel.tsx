@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { HistoryQueueItem } from '@shared/history';
 import { useAppStore } from '../store';
-import { ClipsBody } from './ClipsPanel';
+import { SnippetsBody } from './ClipsPanel';
 
 const QUEUE_WIDTH_KEY = 'allai.queue-width';
 const DEFAULT_WIDTH = 300;
@@ -42,7 +42,6 @@ export function QueuePanel() {
   const panelTab = useAppStore((s) => s.panelTab);
   const setPanelTab = useAppStore((s) => s.setPanelTab);
   const snippetCount = useAppStore((s) => s.snippets.length);
-  const liveCount = useAppStore((s) => s.liveClips.length);
 
   const [width, setWidth] = useState(readWidth);
   const [resizing, setResizing] = useState(false);
@@ -160,7 +159,7 @@ export function QueuePanel() {
       <div className="queue-resizer" onPointerDown={startResize} title="Drag to resize" />
 
       <div className="queue-head">
-        {/* One right panel, two views (2.0): the index queue and the clips. */}
+        {/* One right panel, two views (2.0): the index queue and the snippets. */}
         <div className="panel-tabs" role="tablist" aria-label="Right panel">
           <button
             type="button"
@@ -175,12 +174,12 @@ export function QueuePanel() {
           <button
             type="button"
             role="tab"
-            aria-selected={panelTab === 'clips'}
-            className={`panel-tab ${panelTab === 'clips' ? 'active' : ''}`}
-            onClick={() => setPanelTab('clips')}
+            aria-selected={panelTab === 'snippets'}
+            className={`panel-tab ${panelTab === 'snippets' ? 'active' : ''}`}
+            onClick={() => setPanelTab('snippets')}
           >
-            Clips
-            <span className={`queue-badge ${liveCount > 0 ? 'live' : ''}`}>{snippetCount + liveCount}</span>
+            Snippets
+            <span className="queue-badge">{snippetCount}</span>
           </button>
         </div>
         <button className="icon-button" onClick={() => setOpen(false)} title="Hide panel">{'\u00D7'}</button>
@@ -321,7 +320,7 @@ export function QueuePanel() {
         <span>{(queue?.entries ?? stats.entries).toLocaleString()} stored</span>
         <span>{queue?.queued ?? stats.withoutText} without text</span>
       </div>
-      </>) : (<ClipsBody />)}
+      </>) : (<SnippetsBody />)}
     </aside>
   );
 }

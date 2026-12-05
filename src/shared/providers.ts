@@ -13,7 +13,10 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
     // Opens the same "Continue with Apple" route the dialog uses; the state and
     // nonce are then Safari's own, not the tab's.
     passkeySignInUrl: 'https://chatgpt.com/auth/login_with?connection=apple',
-    signInUrl: 'https://chatgpt.com/auth/login'
+    signInUrl: 'https://chatgpt.com/auth/login',
+    // Answers `{user: …}` while the session cookie is accepted, `{}` when it
+    // has expired — the difference "Your session expired" cannot give us.
+    sessionProbeUrl: 'https://chatgpt.com/api/auth/session'
   },
   claude: {
     id: 'claude',

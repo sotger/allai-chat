@@ -45,6 +45,14 @@ export interface ProviderConfig {
    * Falls back to the ChatGPT rule (`*session-token` / `session`).
    */
   sessionCookiePattern?: string;
+  /**
+   * JSON endpoint that answers whether the cookies in a session are a live
+   * login (NextAuth's `/api/auth/session` is the usual one: `{}` means signed
+   * out). After a reused browser session is imported, this is asked once so a
+   * token the service already refused is not handed to the tab again; `unknown`
+   * (network error, a page instead of JSON) keeps the old behaviour.
+   */
+  sessionProbeUrl?: string;
 }
 
 /** One vertical tab: an isolated session running a single AI service. */
@@ -63,6 +71,13 @@ export interface ServiceTab {
    * service is opened twice with two different Google accounts.
    */
   isolatedAuth?: boolean;
+  /**
+   * Feed this tab into the local history index. Built-in chat services default
+   * to on; custom URLs default to off, because a non-chat site (a stem
+   * separator, a music generator) lists its jobs as links with ids and the
+   * harvester cannot tell those from conversations.
+   */
+  historyEnabled?: boolean;
 }
 
 export interface AppState {
@@ -115,10 +130,4 @@ export interface Preferences {
    * grant, which the Safari browser handoff needs to read cookies.
    */
   fullDiskAccessNoticeHidden: boolean;
-  /**
-   * Prefix text sent to another service with the service it came from
-   * ("From ChatGPT:"). Keeps a relayed answer honest, and is on by default;
-   * switching it off sends the bare text.
-   */
-  relayProvenance: boolean;
 }

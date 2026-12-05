@@ -8,9 +8,11 @@ import {
   SNIPPET_TITLE_MAX,
   cleanClipText,
   createSnippet,
+  isSnippetColorId,
   normalizeSnippets,
   snippetTitle,
-  type Snippet
+  type Snippet,
+  type SnippetColorId
 } from '@shared/snippets';
 
 /**
@@ -79,6 +81,20 @@ export class SnippetStore {
         : snippetTitle(current.text),
       updatedAt: new Date().toISOString()
     };
+    this.snippets = [...this.snippets.slice(0, index), next, ...this.snippets.slice(index + 1)];
+    this.persist();
+    return next;
+  }
+
+  /** Paints one row; `undefined` returns it to the neutral default. */
+  setColor(id: string, color: SnippetColorId | undefined): Snippet | undefined {
+    this.load();
+    const index = this.snippets.findIndex((snippet) => snippet.id === id);
+    if (index < 0) return undefined;
+    const current = this.snippets[index]!;
+    const next: Snippet = { ...current, updatedAt: new Date().toISOString() };
+    if (isSnippetColorId(color)) next.color = color;
+    else delete next.color;
     this.snippets = [...this.snippets.slice(0, index), next, ...this.snippets.slice(index + 1)];
     this.persist();
     return next;

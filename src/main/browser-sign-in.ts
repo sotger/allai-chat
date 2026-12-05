@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type { Session } from 'electron';
 
 import { filterCookiesForHost, type CookieRecord } from '@shared/cookies';
@@ -24,7 +26,43 @@ export interface SafariImportResult {
   host: string;
   /** True when a session cookie (not just a device id) was among them. */
   hasSession: boolean;
+  /** Fingerprint of the session cookies that were imported; see below. */
+  sessionKey?: string;
   error?: 'denied' | 'missing' | 'unreadable' | 'none';
+}
+
+/** The cookie fields a session fingerprint needs; Electron's `Cookie` fits. */
+export interface SessionCookieLike {
+  name: string;
+  value: string;
+  domain?: string;
+  path?: string;
+  expirationDate?: number;
+}
+
+/**
+ * Stable, non-reversible identity of the *login* behind a cookie jar.
+ *
+ * Used to answer one question: is this the same session the tab was already
+ * given? A sign-in that was rejected once must not be handed back forever —
+ * that is what made ChatGPT bounce between "session expired" and the same
+ * imported cookies, with no way to reach a real login.
+ *
+ * The expiry is deliberately not part of it: a session cookie copied into the
+ * app (no expiry) and the same token refreshed in place (with an expiry) are
+ * one login, not two. Values are hashed so a fingerprint can be kept in memory
+ * and written to the log without ever exposing the token.
+ */
+export function sessionCookieFingerprint(
+  cookies: SessionCookieLike[],
+  pattern: RegExp
+): string {
+  const parts = cookies
+    .filter((cookie) => pattern.test(cookie.name))
+    .map((cookie) => `${cookie.domain ?? ''}|${cookie.path ?? '/'}|${cookie.name}|${cookie.value}`)
+    .sort();
+  if (parts.length === 0) return '';
+  return createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 16);
 }
 
 /**
@@ -82,8 +120,51 @@ export async function importSafariSessionNow(
 
   const pattern = compileSessionCookiePattern(sessionCookiePattern);
   const hasSession = matching.some((cookie) => pattern.test(cookie.name));
+  const sessionKey = sessionCookieFingerprint(matching, pattern) || undefined;
   const imported = await writeMatching(session, matching);
-  return { imported, matched: matching.length, host, hasSession };
+  return { imported, matched: matching.length, host, hasSession, ...(sessionKey ? { sessionKey } : {}) };
+}
+
+export type SessionProbe = 'signed-in' | 'signed-out' | 'unknown';
+
+/**
+ * Asks a service whether the cookies in a session are a live login.
+ *
+ * `signed-out` is only reported for a clear answer: a 200 with JSON that has no
+ * user in it. Everything else — a network error, a Cloudflare page, a redirect,
+ * an unknown shape — is `unknown`, and the caller keeps its old behaviour. A
+ * false "signed-out" would send the user to the browser for nothing, so the
+ * check fails open.
+ */
+export async function probeSession(session: Session, url: string): Promise<SessionProbe> {
+  if (typeof session.fetch !== 'function') return 'unknown';
+  try {
+    const response = await session.fetch(url, {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(3_000)
+    });
+    if (response.status !== 200) return 'unknown';
+    const payload: unknown = await response.json();
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return 'unknown';
+    const record = payload as Record<string, unknown>;
+    const user = record.user;
+    return user && typeof user === 'object' ? 'signed-in' : 'signed-out';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * Fingerprint of the session Safari holds for a host, without writing anything.
+ * Used when a tab is reset: the session it just dropped must not be imported
+ * back on the next attempt, or "reset login" can never reach a new login.
+ */
+export function readSafariSessionKey(host: string, sessionCookiePattern?: string): string | undefined {
+  const read = readSafariCookies();
+  if (read.error) return undefined;
+  const matching = filterCookiesForHost(read.cookies, host);
+  const key = sessionCookieFingerprint(matching, compileSessionCookiePattern(sessionCookiePattern));
+  return key || undefined;
 }
 
 function isGoogleHost(domain: string | undefined): boolean {
@@ -162,6 +243,12 @@ export interface WatchOptions {
   onDone: (result: BrowserSignInResult) => void;
   /** The service's "signed in" cookie rule; defaults to the ChatGPT one. */
   sessionCookiePattern?: string;
+  /**
+   * Wait for a session *different* from the one Safari already had. Set when
+   * the tab was given that exact session before and the service rejected it:
+   * importing it again would end the watch on the same dead login.
+   */
+  requireNewSession?: boolean;
   /** Poll interval; tests shrink it. */
   pollMs?: number;
   /** Give up after this long without a new cookie. */
@@ -213,9 +300,11 @@ export function watchSafariSession(options: WatchOptions): () => void {
 
   // Cookies that existed before the browser login must not count as new ones.
   const known = new Set(baselineMatching.map(cookieKey));
+  const baselineSessionKey = sessionCookieFingerprint(baselineMatching, sessionPattern);
 
   let finished = false;
   let lastWaitingLog = 0;
+  let lastSessionNotice = 0;
   let timer: NodeJS.Timeout | undefined;
   let deadline: NodeJS.Timeout | undefined;
 
@@ -256,6 +345,20 @@ export function watchSafariSession(options: WatchOptions): () => void {
       return;
     }
 
+    // The session is there, but it is the one that already failed: keep waiting
+    // for a real sign-in instead of importing the same dead token again.
+    if (
+      options.requireNewSession
+      && baselineSessionKey
+      && sessionCookieFingerprint(matching, sessionPattern) === baselineSessionKey
+    ) {
+      if (lastSessionNotice === 0) {
+        lastSessionNotice = Date.now();
+        log(`waiting: Safari still has the session that was already rejected for ${host}`);
+      }
+      return;
+    }
+
     // Write the whole matching set, not just the new cookies: the browser may
     // also have refreshed the session token in place.
     const imported = await writeMatching(session, matching);
@@ -272,8 +375,8 @@ export function watchSafariSession(options: WatchOptions): () => void {
   }, deadlineMs);
 
   // Safari is already signed in: take that session instead of waiting for a new
-  // login that would never happen.
-  if (baselineMatching.some((cookie) => sessionPattern.test(cookie.name))) {
+  // login that would never happen. Not when that session is the rejected one.
+  if (!options.requireNewSession && baselineMatching.some((cookie) => sessionPattern.test(cookie.name))) {
     log('Safari already holds a session for this host');
     void writeMatching(session, baselineMatching).then((imported) => {
       log(`imported ${imported} from the existing Safari session`);

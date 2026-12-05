@@ -272,6 +272,24 @@ function composerStillHasPrompt(snapshot: ComposerSnapshot, prompt: string): boo
 }
 
 /**
+ * Reads the composer back, so `ok` means "the text is in the box" instead of
+ * "the call did not throw".
+ *
+ * Services normalise whitespace and render newlines as block elements, so the
+ * comparison is made on the first characters with whitespace collapsed. A
+ * composer that cannot be read (`value === null`, e.g. a re-mounted editor or a
+ * cross-origin frame) is reported as "not confirmed" rather than as failure:
+ * a false negative must never make the app type the same prompt twice.
+ */
+function composerHasPrompt(snapshot: ComposerSnapshot | undefined, prompt: string): boolean {
+  if (!snapshot || snapshot.value === null) return false;
+  const flat = (value: string): string => value.replace(/\s+/g, ' ').trim();
+  const needle = flat(prompt).slice(0, 40);
+  if (!needle) return false;
+  return flat(snapshot.value).includes(needle);
+}
+
+/**
  * Clicks the send control, verifies the result and falls back to the keyboard
  * once. The composer is re-read instead of trusting the click: some services
  * ignore a programmatic click until the tab is visible or the editor is ready.
@@ -443,9 +461,12 @@ export async function broadcastPrompt(
       contents.insertText(prompt);
       await delay(180);
 
+      const snapshot = await readSnapshot(contents);
+      const confirmed = composerHasPrompt(snapshot, prompt);
+
       return {
         tab,
-        result: { tabId: tab.id, ok: true, submitted: false, startedNewChat },
+        result: { tabId: tab.id, ok: true, submitted: false, startedNewChat, confirmed },
         ready: true
       };
     } catch (error) {

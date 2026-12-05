@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createServiceTab, normalizeServiceUrl } from './tabs';
+import { createServiceTab, normalizeServiceUrl, tabHistoryEnabled } from './tabs';
 
 describe('createServiceTab', () => {
   it('creates a tab from a known provider', () => {
@@ -50,6 +50,28 @@ describe('createServiceTab', () => {
   it('rejects a custom tab without a URL', () => {
     expect(() => createServiceTab({ id: 'tab-4', providerId: 'custom', existingCount: 0 }))
       .toThrow(/URL is required/);
+  });
+});
+
+describe('tabHistoryEnabled', () => {
+  it('indexes a built-in chat service by default', () => {
+    const tab = createServiceTab({ id: 'tab-5', providerId: 'claude', existingCount: 0 });
+    expect(tab.historyEnabled).toBe(true);
+    expect(tabHistoryEnabled(tab)).toBe(true);
+  });
+
+  it('keeps a custom URL out of the index until it is switched on', () => {
+    // A stem separator lists its jobs as links with ids; harvesting them turned
+    // the user's separations into "conversations".
+    const tab = createServiceTab({ id: 'tab-6', providerId: 'custom', customUrl: 'mvsep.com', existingCount: 0 });
+    expect(tabHistoryEnabled(tab)).toBe(false);
+    expect(tabHistoryEnabled({ ...tab, historyEnabled: true })).toBe(true);
+  });
+
+  it('treats tabs saved before the flag existed as chat services', () => {
+    const tab = createServiceTab({ id: 'tab-7', providerId: 'gemini', existingCount: 0 });
+    const { historyEnabled: _flag, ...legacy } = tab;
+    expect(tabHistoryEnabled(legacy)).toBe(true);
   });
 });
 

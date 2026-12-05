@@ -19,16 +19,16 @@ import fs from 'node:fs';
 import { execFile } from 'node:child_process';
 import { v4 as uuid } from 'uuid';
 
-import { IPC_CHANNELS, type AddTabInput, type BrowserSignInOptions, type ClipKind, type CookieFilePick, type DownloadRecord, type GoogleVaultState, type MenuAction, type PermissionStatus, type SafariCookieAccess } from '@shared/ipc';
-import { COOKIE_TEXT_MAX_BYTES } from '@shared/cookies';
+import { IPC_CHANNELS, type AddTabInput, type BrowserSignInOptions, type CookieFilePick, type DownloadRecord, type GoogleVaultState, type MenuAction, type PermissionStatus, type SafariCookieAccess } from '@shared/ipc';
+import { COOKIE_TEXT_MAX_BYTES, cookieMatchesHost } from '@shared/cookies';
 import { isDownloadableMediaUrl } from '@shared/media';
-import { composeRelayText } from '@shared/snippets';
+import { SNIPPET_COLORS, cleanClipText, isSnippetColorId } from '@shared/snippets';
 import { getProviderConfig } from '@shared/providers';
-import { createServiceTab } from '@shared/tabs';
+import { createServiceTab, tabHistoryEnabled } from '@shared/tabs';
 import type { AppState, Preferences, ServiceTab } from '@shared/types';
 import { DownloadManager } from './downloads';
 import { importCookiesIntoTab, tabHost } from './cookie-import';
-import { importSafariCookies, importSafariGoogleSession, importSafariSessionNow, readSafariGoogleSession, readSafariGoogleState, watchSafariSession } from './browser-sign-in';
+import { compileSessionCookiePattern, importSafariCookies, importSafariGoogleSession, importSafariSessionNow, probeSession, readSafariGoogleSession, readSafariGoogleState, readSafariSessionKey, sessionCookieFingerprint, watchSafariSession } from './browser-sign-in';
 import { LoginFlowController } from './login-flow';
 import { cookiesSatisfiedBy, serviceEntryUrl } from '@shared/login-policy';
 import { readSafariCookies, safariCookieFolderReadable } from './safari-cookies';
@@ -38,7 +38,6 @@ import { isGoogleAuthCookieName } from '@shared/google-auth';
 import { getPreferences, isDarkTheme, loadPreferences, savePreferences } from './preferences';
 import { contentsForTab, findInTab, openSearchResult, searchTabs, stopAllFind } from './search';
 import { broadcastPrompt } from './broadcast';
-import { LiveClips } from './live-clips';
 import { SnippetStore } from './snippets';
 import { checkForUpdates, initAutoUpdater, RELEASES_URL } from './updater';
 import { HistoryBackfill } from './history/backfill';
@@ -104,11 +103,10 @@ const downloadManager = new DownloadManager(
   (downloads) => broadcastDownloads(downloads)
 );
 
-// ── Clips (2.0) ──────────────────────────────────────────────────────
-// Saved text lives in userData and never leaves the machine; live clips are
-// in-memory, because a capture outliving its session would be meaningless.
+// ── Snippets (2.0) ───────────────────────────────────────────────────
+// Saved text lives in userData and never leaves the machine. It is deliberately
+// separate from the history index: a snippet is text the user chose to keep.
 const snippetStore = new SnippetStore();
-const liveClips = new LiveClips();
 /** Provider badges for native menus; the renderer draws them at startup. */
 const menuIcons = new Map<string, NativeImage>();
 
@@ -164,7 +162,7 @@ const lastHarvestAt = new Map<string, number>();
 function scheduleCapture(contents: WebContents): void {
   if (contents.isDestroyed() || !getPreferences().historyIndexEnabled) return;
   const tab = tabForContents(contents);
-  if (!tab) return;
+  if (!tab || !tabHistoryEnabled(tab)) return;
   const existing = captureTimers.get(tab.id);
   if (existing) clearTimeout(existing);
   captureTimers.set(tab.id, setTimeout(() => {
@@ -186,7 +184,7 @@ function scheduleCapture(contents: WebContents): void {
 async function harvestTab(contents: WebContents, force = false): Promise<number> {
   if (contents.isDestroyed() || !getPreferences().historyIndexEnabled) return 0;
   const tab = tabForContents(contents);
-  if (!tab) return 0;
+  if (!tab || !tabHistoryEnabled(tab)) return 0;
 
   const last = lastHarvestAt.get(tab.id) ?? 0;
   if (!force && Date.now() - last < 5 * 60 * 1000) return 0;
@@ -256,6 +254,9 @@ const QUEUE_ITEMS_PER_GROUP = 500;
  */
 function buildQueueSnapshot(): HistoryQueueSnapshot {
   const groups = state.tabs
+    // A tab with indexing switched off has no queue of its own: without this,
+    // its stale title-only rows would keep showing up under "Unindexed".
+    .filter((tab) => tabHistoryEnabled(tab))
     .map((tab) => {
       const indexed = historyStore.indexedChatKeys(tab.id);
       const entries = historyStore.unindexed(tab.id)
@@ -455,11 +456,10 @@ function removeTab(tabId: string): void {
   // wiped below; keeping them would produce search hits that cannot open.
   historyReconciler.noteTabRemoved(tabId);
   void historyStore.removeTab(tabId);
-  // A capture belongs to the page that produced it; a closed tab leaves none.
-  liveClips.clearForTab(tabId);
 
   // The tab owned its own isolated profile — wipe it so credentials don't
   // linger on disk once the tab is gone.
+  rejectedSafariSessions.delete(tabId);
   const ses = session.fromPartition(tab.partition);
   configuredPartitions.delete(tab.partition);
   void ses.clearStorageData().catch(() => undefined);
@@ -535,6 +535,14 @@ function reloadAfterGoogleCookies(tabId: string): void {
 
 /** Active "sign in in Safari" watchers, one per tab. */
 const browserSignInWatchers = new Map<string, () => void>();
+
+/**
+ * Session fingerprints a tab must not be signed in with again: the login it
+ * just dropped in "Reset login info", or the one it already holds and the
+ * service rejected. Without this the handoff imports the same dead token on
+ * every attempt, and the user can never reach a real sign-in.
+ */
+const rejectedSafariSessions = new Map<string, string>();
 
 /**
  * Stops the handoff for one tab, or all of them when no tab is named. Watchers
@@ -635,16 +643,44 @@ async function beginBrowserSignIn(
   if (!target.host) return 'none';
 
   const tabSession = session.fromPartition(tab.partition);
+  // What the tab holds *before* this attempt. A Safari session identical to it
+  // is the login the service just rejected — importing it again cannot help.
+  const priorKey = await tabSession.cookies.get({})
+    .then((cookies) => sessionCookieFingerprint(
+      cookies.filter((cookie) => cookieMatchesHost(cookie.domain ?? '', target.host)),
+      compileSessionCookiePattern(sessionPatternFor(tab))
+    ))
+    .catch(() => '');
 
   // Safari may already be signed in (the user logged in on a previous attempt).
   // Take that session first — no need to open or repeat anything. Callers that
   // saw the service reject imported cookies pass `skipReuse`.
   const existing = options.skipReuse
-    ? { imported: 0, hasSession: false as boolean, error: 'none' as const }
+    ? { imported: 0, hasSession: false as boolean, error: 'none' as const, sessionKey: undefined as string | undefined }
     : await importSafariSessionNow(tabSession, target.host, sessionPatternFor(tab));
+  // A session that is already in the tab, or the one it just reset away, was
+  // already tried: reuse would bounce the page back to the same rejection
+  // instead of letting the user sign in again in Safari.
+  let rejected = existing.sessionKey !== undefined
+    && (existing.sessionKey === priorKey || existing.sessionKey === rejectedSafariSessions.get(tab.id));
+
+  // The cookie's name proves nothing about the login behind it: when the
+  // service can answer, ask it once. "Signed out" here is what "Your session
+  // expired" looks like from the main process, and reuse must not happen.
+  const probeUrl = getProviderConfig(tab.providerId).sessionProbeUrl;
+  if (!rejected && existing.imported > 0 && existing.hasSession && probeUrl) {
+    const verdict = await probeSession(tabSession, probeUrl);
+    logBrowserSignIn(`session probe tab=${tab.label} -> ${verdict}`);
+    if (verdict === 'signed-out') {
+      rejected = true;
+      // Keep the dead session out of the next attempt, too.
+      if (existing.sessionKey) rejectedSafariSessions.set(tab.id, existing.sessionKey);
+    }
+  }
   // Device ids and cache cookies are not a login: only a real session cookie
   // means Safari can answer instead of the user.
-  if (existing.imported > 0 && existing.hasSession) {
+  if (existing.imported > 0 && existing.hasSession && !rejected) {
+    rejectedSafariSessions.delete(tab.id);
     logBrowserSignIn(`reused Safari session tab=${tab.label} host=${target.host} imported=${existing.imported}`);
     loginFlow.onImported(tab.id, existing.imported);
     navigateTab(tab.id, serviceEntryUrl(target.url));
@@ -660,8 +696,12 @@ async function beginBrowserSignIn(
   }
   logBrowserSignIn(
     `no reusable session tab=${tab.label} host=${target.host} `
-    + `imported=${existing.imported} session=${existing.hasSession} error=${existing.error ?? '-'}`
+    + `imported=${existing.imported} session=${existing.hasSession} rejected=${rejected} `
+    + `error=${existing.error ?? '-'}`
   );
+  if (rejected) {
+    logBrowserSignIn(`Safari session is the one already rejected tab=${tab.label} key=${existing.sessionKey}`);
+  }
 
   const now = Date.now();
   const startedAt = browserSignInStartedAt.get(tab.id) ?? 0;
@@ -677,11 +717,17 @@ async function beginBrowserSignIn(
   openInSafari(target.openUrl);
 
   logBrowserSignIn(`open tab=${tab.label} host=${target.host} url=${target.openUrl}`);
+  if (rejected) {
+    // The browser has to hold a *new* login: say what to do there. The watcher
+    // is told not to accept the old token, so it will wait for this sign-in.
+    notify(`Safari’s session for ${tab.label} has expired. Sign in there again — the app will take the new session.`);
+  }
   const stop = watchSafariSession({
     tabId: tab.id,
     host: target.host,
     sessionCookiePattern: sessionPatternFor(tab),
     session: tabSession,
+    requireNewSession: rejected,
     deadlineMs: 10 * 60_000,
     onEvent: logBrowserSignIn,
     onDone: (result) => {
@@ -690,6 +736,7 @@ async function beginBrowserSignIn(
       // with the imported cookies in place, and pull the app forward so the
       // user does not have to switch back from the browser manually.
       if (result.state === 'imported') {
+        rejectedSafariSessions.delete(tab.id);
         loginFlow.onImported(tab.id, result.imported ?? 0);
         navigateTab(tab.id, serviceEntryUrl(target.url));
         // The browser did its job; put the user back in the app.
@@ -899,6 +946,11 @@ async function resetTabSession(tabId: string): Promise<void> {
   // Keep the tab independent: otherwise the shared Google vault could sign it
   // back in on the next launch, defeating "use a different account here".
   tab.isolatedAuth = true;
+  // Remember the session being dropped. A reset is only useful if the next
+  // sign-in can be a new one, not the same dead token imported back.
+  const resetHost = browserSignInTarget(tab).host;
+  const resetKey = resetHost ? readSafariSessionKey(resetHost, sessionPatternFor(tab)) : undefined;
+  if (resetKey) rejectedSafariSessions.set(tab.id, resetKey);
   saveState();
   broadcastState();
 
@@ -909,6 +961,38 @@ async function resetTabSession(tabId: string): Promise<void> {
     ses.clearAuthCache().catch(() => undefined)
   ]);
   contentsForTab(tab)?.reload();
+}
+
+/**
+ * Turns the local history index on or off for one tab.
+ *
+ * Custom URLs start with it off: a non-chat site (a stem separator, a music
+ * generator) lists its jobs as links with ids, so the harvester stores them as
+ * "conversations" and they pollute search and the queue. Switching it off also
+ * drops that tab's title-only rows — they carry no text, so nothing the user
+ * wrote is lost.
+ */
+function setTabHistoryEnabled(tabId: string, enabled: boolean): void {
+  const tab = state.tabs.find(item => item.id === tabId);
+  if (!tab) return;
+  tab.historyEnabled = enabled;
+  saveState();
+  broadcastState();
+
+  if (enabled) {
+    notify(`Indexing ${tab.label} again — its list is read on the next page load.`);
+    return;
+  }
+
+  let removed = 0;
+  for (const entry of historyStore.unindexed(tab.id)) {
+    historyStore.removeById(entry.id);
+    removed += 1;
+  }
+  if (removed > 0) {
+    notify(`Stopped indexing ${tab.label}; removed ${removed} unread row${removed === 1 ? '' : 's'} from the queue.`);
+    sendToRenderer(IPC_CHANNELS.historyUpdated, { at: Date.now() });
+  }
 }
 
 function showTabContextMenu(tabId: string): void {
@@ -973,6 +1057,15 @@ function showTabContextMenu(tabId: string): void {
         const tab = state.tabs.find(item => item.id === tabId);
         if (tab) void beginBrowserSignIn(tab, false, { skipReuse: true });
       }
+    },
+    { type: 'separator' },
+    {
+      // Custom services start with this off; a chat service added by URL can be
+      // switched on here.
+      label: 'Index this service’s history',
+      type: 'checkbox',
+      checked: tabHistoryEnabled(tab),
+      click: () => setTabHistoryEnabled(tabId, !tabHistoryEnabled(tab))
     },
     { type: 'separator' },
     {
@@ -1525,7 +1618,7 @@ function wireWebContents(contents: Electron.WebContents): void {
   });
 }
 
-// ── Clips: relay, snippets, live capture (2.0) ───────────────────────
+// ── Snippets: relay and saved text (2.0) ─────────────────────────────
 /** A relayed answer is a prompt, not an archive; keep it to a sane size. */
 const CLIP_TEXT_MAX = 60_000;
 
@@ -1534,28 +1627,43 @@ function notify(message: string): void {
 }
 
 /**
- * Puts text into one service's composer without sending it.
+ * Puts text into one service's composer without sending it, and leaves the text
+ * exactly as the user selected it: nothing is prepended. Where the text came
+ * from is shown on the snippet row in the panel instead.
  *
- * This deliberately reuses the same native `insertText` path the broadcast
- * feature uses: if a service accepts a broadcast it accepts a relay, and there
- * is no second copy of the composer heuristics to rot when a site changes.
+ * `activate` makes the receiving service the visible tab. The insert itself
+ * still happens in the background (that is fast and does not flash through the
+ * tabs); the switch happens after it succeeded, so a failure leaves the user
+ * where they were.
  */
-async function relayIntoService(tabId: string, text: string, sourceLabel?: string): Promise<boolean> {
+async function relayIntoService(
+  tabId: string,
+  text: string,
+  options: { activate?: boolean } = {}
+): Promise<boolean> {
   const target = state.tabs.find(tab => tab.id === tabId);
   if (!target) return false;
-  const body = composeRelayText(text.slice(0, CLIP_TEXT_MAX), sourceLabel, getPreferences().relayProvenance);
+  const body = cleanClipText(text.slice(0, CLIP_TEXT_MAX));
   if (!body) return false;
   const [result] = await broadcastPrompt(state.tabs, body, false, [target.id], false);
-  if (!result?.ok) notify(`${target.label}: ${result?.reason ?? 'the message box was not found'}`);
-  return Boolean(result?.ok);
+  if (!result?.ok) {
+    notify(`${target.label}: ${result?.reason ?? 'the message box was not found'}`);
+    return false;
+  }
+  if (result.confirmed === false) {
+    notify(`${target.label}: the text was inserted, but the message box could not be read back.`);
+  }
+  if (options.activate) setActiveTab(target.id);
+  return true;
 }
 
-async function relayIntoEveryService(text: string, sourceLabel?: string): Promise<void> {
+async function relayIntoEveryService(text: string): Promise<void> {
   // Sequential on purpose: each insert focuses a page, and firing them all at
-  // once is what makes some sites drop the native input event.
+  // once is what makes some sites drop the native input event. The active tab
+  // is left alone: "all services" has no single destination to show.
   let sent = 0;
   for (const tab of state.tabs) {
-    if (await relayIntoService(tab.id, text, sourceLabel)) sent += 1;
+    if (await relayIntoService(tab.id, text)) sent += 1;
   }
   notify(`Pasted the selection into ${sent} of ${state.tabs.length} service${state.tabs.length === 1 ? '' : 's'}.`);
 }
@@ -1608,19 +1716,22 @@ function serviceMenuItems(
   });
 }
 
-/** Puts a clip into a service; a live clip is used up when it lands. */
-function pasteClipInto(tab: ServiceTab, text: string, source: string | undefined, kind: ClipKind, id: string): void {
-  void relayIntoService(tab.id, text, source).then((ok) => {
-    if (!ok) return;
-    notify(`Pasted the clip into ${tab.label}.`);
-    if (kind === 'live') liveClips.dismiss(id);
+/** Puts a snippet into a service and brings that service forward. */
+function pasteClipInto(tab: ServiceTab, text: string): void {
+  void relayIntoService(tab.id, text, { activate: true }).then((ok) => {
+    if (ok) notify(`Pasted the snippet into ${tab.label}.`);
   });
 }
 
 async function addClipFromClipboard(): Promise<void> {
   const text = await clipboard.readText().catch(() => '');
   const saved = snippetStore.add(text);
-  notify(saved ? `Saved “${saved.title}” from the clipboard.` : 'The clipboard has no text.');
+  if (!saved) {
+    notify('The clipboard has no text.');
+    return;
+  }
+  sendToRenderer(IPC_CHANNELS.snippetFocusRequest, { id: saved.id });
+  notify(`Saved “${saved.title}” from the clipboard.`);
 }
 
 async function appendClipboardToClip(id: string): Promise<void> {
@@ -1629,37 +1740,20 @@ async function appendClipboardToClip(id: string): Promise<void> {
   notify(next ? 'Clipboard text appended.' : 'The clipboard has no text.');
 }
 
-function saveLiveClipAsSnippet(id: string): void {
-  const clip = liveClips.get(id);
-  if (!clip?.text) {
-    notify('Nothing to save yet.');
-    return;
-  }
-  const saved = snippetStore.add(clip.text, clip.tabLabel);
-  if (!saved) {
-    notify('Nothing to save.');
-    return;
-  }
-  liveClips.dismiss(id);
-  notify('Clip saved to Snippets.');
-}
-
 /**
- * Left click on a clip: only "where should this go?", because that is the one
- * action the row exists for.
+ * Left click on a snippet: only "where should this go?", because that is the
+ * one action the row exists for.
  */
-function showClipTargetMenu(kind: ClipKind, id: string): void {
-  const clip = kind === 'live' ? liveClips.get(id) : undefined;
-  const snippet = kind === 'snippet' ? snippetStore.get(id) : undefined;
-  const text = (clip?.text || snippet?.text || '').trim();
+function showClipTargetMenu(id: string): void {
+  const snippet = snippetStore.get(id);
+  const text = (snippet?.text ?? '').trim();
   if (!text) {
-    notify('That clip has no text yet. Use “Take it now” first.');
+    notify('That snippet has no text.');
     return;
   }
-  const source = clip?.tabLabel ?? snippet?.source;
 
   const template: MenuItemConstructorOptions[] = serviceMenuItems(state.tabs, (tab) => {
-    pasteClipInto(tab, text, source, kind, id);
+    pasteClipInto(tab, text);
   });
   if (template.length === 0) template.push({ label: 'No services are open', enabled: false });
   template.push({ type: 'separator' });
@@ -1667,89 +1761,77 @@ function showClipTargetMenu(kind: ClipKind, id: string): void {
     label: 'Copy to clipboard',
     click: () => {
       void clipboard.writeText(text).catch(() => undefined);
-      notify('Clip copied.');
+      notify('Snippet copied.');
     }
   });
-  if (kind === 'live') {
-    template.push({ label: 'Save as a snippet', click: () => saveLiveClipAsSnippet(id) });
-  }
   Menu.buildFromTemplate(template).popup({ window: mainWindow });
 }
 
 /**
- * Right click on a clip: the management menu. The order is deliberate — the
+ * Right click on a snippet: the management menu. The order is deliberate — the
  * primary action first, then the text actions, then creating a new clip, and
  * the destructive one alone at the bottom.
  */
-function showClipMenu(kind: ClipKind, id: string): void {
-  const clip = kind === 'live' ? liveClips.get(id) : undefined;
-  const snippet = kind === 'snippet' ? snippetStore.get(id) : undefined;
-  if (!clip && !snippet) return;
-  const text = (clip?.text || snippet?.text || '').trim();
-  const source = clip?.tabLabel ?? snippet?.source;
+function showClipMenu(id: string): void {
+  const snippet = snippetStore.get(id);
+  if (!snippet) return;
+  const text = snippet.text.trim();
   const template: MenuItemConstructorOptions[] = [];
 
   if (text) {
     template.push({
       label: 'Paste into',
-      submenu: serviceMenuItems(state.tabs, (tab) => { pasteClipInto(tab, text, source, kind, id); })
+      submenu: serviceMenuItems(state.tabs, (tab) => { pasteClipInto(tab, text); })
     });
+    template.push({ type: 'separator' });
   }
 
-  if (kind === 'live') {
-    if (clip && clip.state !== 'ready') {
-      template.push({
-        label: 'Take it now',
-        click: () => {
-          const tab = state.tabs.find((item) => item.id === clip.tabId);
-          void liveClips.takeNow(id, tab ? contentsForTab(tab) : undefined);
-        }
-      });
+  template.push({
+    label: 'Rename…',
+    click: () => sendToRenderer(IPC_CHANNELS.clipRenameRequest, { id })
+  });
+  template.push({
+    // Ids are stored; labels and swatches are the menu's business. Radio items
+    // give the current colour a tick without a custom-drawn control.
+    label: 'Colour',
+    submenu: [
+      {
+        label: 'None',
+        type: 'radio',
+        checked: !snippet.color,
+        click: () => { snippetStore.setColor(id, undefined); }
+      },
+      { type: 'separator' },
+      ...SNIPPET_COLORS.map((color): MenuItemConstructorOptions => ({
+        label: color.label,
+        type: 'radio',
+        checked: snippet.color === color.id,
+        click: () => { snippetStore.setColor(id, color.id); }
+      }))
+    ]
+  });
+  template.push({
+    label: 'Copy text',
+    enabled: Boolean(text),
+    click: () => {
+      if (!text) return;
+      void clipboard.writeText(text).catch(() => undefined);
+      notify('Snippet copied.');
     }
-    template.push({ label: 'Save as a snippet', enabled: Boolean(text), click: () => saveLiveClipAsSnippet(id) });
-    template.push({ type: 'separator' });
-    template.push({
-      label: 'Copy text',
-      enabled: Boolean(text),
-      click: () => {
-        if (!text) return;
-        void clipboard.writeText(text).catch(() => undefined);
-        notify('Clip copied.');
-      }
-    });
-    template.push({ type: 'separator' });
-    template.push({ label: 'New clip from clipboard', click: () => { void addClipFromClipboard(); } });
-    template.push({ type: 'separator' });
-    template.push({ label: 'Dismiss clip', click: () => liveClips.dismiss(id) });
-  } else {
-    template.push({ type: 'separator' });
-    template.push({
-      label: 'Rename…',
-      click: () => sendToRenderer(IPC_CHANNELS.clipRenameRequest, { id })
-    });
-    template.push({
-      label: 'Copy text',
-      enabled: Boolean(text),
-      click: () => {
-        if (!text) return;
-        void clipboard.writeText(text).catch(() => undefined);
-        notify('Clip copied.');
-      }
-    });
-    template.push({
-      label: 'Append clipboard text',
-      click: () => { void appendClipboardToClip(id); }
-    });
-    template.push({ type: 'separator' });
-    template.push({ label: 'New clip from clipboard', click: () => { void addClipFromClipboard(); } });
-    template.push({ type: 'separator' });
-    template.push({ label: 'Delete clip', click: () => { snippetStore.remove(id); } });
-  }
+  });
+  template.push({
+    label: 'Append clipboard text',
+    click: () => { void appendClipboardToClip(id); }
+  });
+  template.push({ type: 'separator' });
+  template.push({ label: 'New snippet from clipboard', click: () => { void addClipFromClipboard(); } });
+  template.push({ type: 'separator' });
+  template.push({ label: 'Delete snippet', click: () => { snippetStore.remove(id); } });
 
   Menu.buildFromTemplate(template).popup({ window: mainWindow });
 }
 
-/** The page context menu: edit roles, relay, snippets and live capture. */
+/** The page context menu: edit roles, relay and snippets. */
 async function showGuestContextMenu(contents: WebContents, params: Electron.ContextMenuParams): Promise<void> {
   if (contents.isDestroyed()) return;
   const menu = new Menu();
@@ -1785,11 +1867,13 @@ async function showGuestContextMenu(contents: WebContents, params: Electron.Cont
       menu.append(new MenuItem({
         label: 'Send selection to',
         submenu: Menu.buildFromTemplate([
-          ...serviceMenuItems(others, (tab) => { void relayIntoService(tab.id, selection, contextTab.label); }),
+          ...serviceMenuItems(others, (tab) => {
+            void relayIntoService(tab.id, selection, { activate: true });
+          }),
           { type: 'separator' as const },
           {
             label: 'All services',
-            click: () => { void relayIntoEveryService(selection, contextTab.label); }
+            click: () => { void relayIntoEveryService(selection); }
           }
         ])
       }));
@@ -1798,25 +1882,14 @@ async function showGuestContextMenu(contents: WebContents, params: Electron.Cont
       label: 'Save selection as snippet',
       click: () => {
         const saved = snippetStore.add(selection, contextTab.label);
-        notify(saved ? `Saved “${saved.title}” to Snippets.` : 'Nothing to save.');
-      }
-    }));
-  }
-
-  if (contextTab) {
-    menu.append(new MenuItem({ type: 'separator' }));
-    menu.append(new MenuItem({
-      label: 'Capture the next answer as a clip',
-      enabled: !liveClips.isCapturing(contextTab.id),
-      click: () => startLiveClipFor(contextTab)
-    }));
-    menu.append(new MenuItem({
-      label: 'Include the source label (“From …”)',
-      type: 'checkbox',
-      checked: getPreferences().relayProvenance,
-      click: () => {
-        const next = savePreferences({ relayProvenance: !getPreferences().relayProvenance });
-        broadcastPreferences(next);
+        if (!saved) {
+          notify('Nothing to save.');
+          return;
+        }
+        // Open the panel with the new row pulsing: the user saved it, so they
+        // should see where it went instead of hunting for it.
+        sendToRenderer(IPC_CHANNELS.snippetFocusRequest, { id: saved.id });
+        notify(`Saved “${saved.title}” to Snippets.`);
       }
     }));
   }
@@ -1840,26 +1913,6 @@ async function showGuestContextMenu(contents: WebContents, params: Electron.Cont
   }));
 
   menu.popup({ window: BrowserWindow.fromWebContents(contents) ?? mainWindow });
-}
-
-/** "Wait for the answer that is coming", shared by the page and tab menus. */
-function startLiveClipFor(tab: ServiceTab): void {
-  const contents = contentsForTab(tab);
-  if (!contents) {
-    notify(`${tab.label} is not loaded yet.`);
-    return;
-  }
-  void liveClips.start(tab, contents).then((clip) => {
-    if ('error' in clip) {
-      notify(clip.error === 'busy'
-        ? `Already capturing ${tab.label}.`
-        : clip.error === 'limit'
-          ? 'Too many captures at once — finish or dismiss one first.'
-          : `Could not read ${tab.label}.`);
-      return;
-    }
-    notify(`Waiting for ${tab.label} to finish its answer…`);
-  });
 }
 
 app.on('web-contents-created', (_event, contents) => wireWebContents(contents));
@@ -1944,7 +1997,7 @@ function rebuildMenu(): void {
     { label: 'Find in Service…', accelerator: 'CmdOrCtrl+F', click: () => sendMenuAction('find') },
     { label: 'Find in All Services…', accelerator: 'CmdOrCtrl+Shift+F', click: () => sendMenuAction('find-all') },
     { label: 'Unindexed Conversations', accelerator: 'CmdOrCtrl+Shift+U', click: () => sendMenuAction('queue') },
-    { label: 'Clips', accelerator: 'CmdOrCtrl+Shift+L', click: () => sendMenuAction('clips') },
+    { label: 'Snippets', accelerator: 'CmdOrCtrl+Shift+L', click: () => sendMenuAction('snippets') },
     { label: 'Send Prompt to All Services…', accelerator: 'CmdOrCtrl+Shift+Enter', click: () => sendMenuAction('broadcast') },
     { type: 'separator' },
     { label: 'Downloads', accelerator: 'CmdOrCtrl+J', click: () => sendMenuAction('downloads') },
@@ -2407,10 +2460,16 @@ function wireIpc(): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.getSnippets, () => snippetStore.list());
-  ipcMain.handle(IPC_CHANNELS.showClipMenu, (_event, kind: ClipKind, id: string) => { showClipMenu(kind, id); });
+  ipcMain.handle(IPC_CHANNELS.showClipMenu, (_event, id: string) => { showClipMenu(id); });
   ipcMain.handle(IPC_CHANNELS.addClipFromClipboard, () => addClipFromClipboard());
   ipcMain.handle(IPC_CHANNELS.renameSnippet, (_event, id: string, title: string) => {
     snippetStore.rename(id, String(title ?? ''));
+  });
+  ipcMain.handle(IPC_CHANNELS.setSnippetColor, (_event, id: string, color: string | null) => {
+    // A colour this build does not know is ignored rather than clearing the
+    // row: only an explicit `null` means "back to the neutral default".
+    if (color === null || color === undefined) snippetStore.setColor(id, undefined);
+    else if (isSnippetColorId(color)) snippetStore.setColor(id, color);
   });
   ipcMain.handle(IPC_CHANNELS.setMenuIcons, (_event, icons: Record<string, string>) => {
     if (!icons || typeof icons !== 'object') return;
@@ -2430,41 +2489,8 @@ function wireIpc(): void {
     return snippetStore.add(String(text ?? ''), source) ?? null;
   });
   ipcMain.handle(IPC_CHANNELS.deleteSnippet, (_event, id: string) => snippetStore.remove(id));
-  ipcMain.handle(IPC_CHANNELS.getLiveClips, () => liveClips.list());
-  ipcMain.handle(IPC_CHANNELS.startLiveClip, async (_event, tabId: string) => {
-    const tab = state.tabs.find(item => item.id === tabId);
-    const contents = tab ? contentsForTab(tab) : undefined;
-    if (!tab || !contents) {
-      notify('That service is not loaded yet.');
-      return null;
-    }
-    const clip = await liveClips.start(tab, contents);
-    if ('error' in clip) {
-      notify(clip.error === 'busy'
-        ? `Already capturing ${tab.label}.`
-        : clip.error === 'limit'
-          ? 'Too many captures at once — finish or dismiss one first.'
-          : `Could not read ${tab.label}.`);
-      return null;
-    }
-    notify(`Waiting for ${tab.label} to finish its answer…`);
-    return clip;
-  });
-  ipcMain.handle(IPC_CHANNELS.takeLiveClipNow, async (_event, id: string) => {
-    const clip = liveClips.get(id);
-    const tab = clip ? state.tabs.find(item => item.id === clip.tabId) : undefined;
-    return (await liveClips.takeNow(id, tab ? contentsForTab(tab) : undefined)) ?? null;
-  });
-  ipcMain.handle(IPC_CHANNELS.dismissLiveClip, (_event, id: string) => { liveClips.dismiss(id); });
-  ipcMain.handle(IPC_CHANNELS.saveLiveClip, (_event, id: string) => {
-    const clip = liveClips.get(id);
-    if (!clip?.text) return null;
-    const saved = snippetStore.add(clip.text, clip.tabLabel) ?? null;
-    if (saved) liveClips.dismiss(id);
-    return saved;
-  });
-  ipcMain.handle(IPC_CHANNELS.chooseClipTarget, (_event, kind: ClipKind, id: string) => {
-    showClipTargetMenu(kind, id);
+  ipcMain.handle(IPC_CHANNELS.chooseClipTarget, (_event, id: string) => {
+    showClipTargetMenu(id);
   });
   ipcMain.handle(IPC_CHANNELS.getDownloads, () => downloadManager.list());
   ipcMain.handle(IPC_CHANNELS.cancelDownload, (_event, id: string) => downloadManager.cancel(id));
@@ -2584,7 +2610,6 @@ app.whenReady().then(() => {
   loadState();
   snippetStore.load();
   snippetStore.setOnChange((snippets) => sendToRenderer(IPC_CHANNELS.snippetsChanged, snippets));
-  liveClips.setOnChange((clips) => sendToRenderer(IPC_CHANNELS.liveClipsChanged, clips));
   void historyStore.load();
   historySync!.init();
   historySync!.start();
@@ -2625,7 +2650,6 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
-  liveClips.dispose();
   historyReconciler.stop();
   historyBackfill.stop();
   historySync?.stop();

@@ -6,6 +6,31 @@
  * machine: clips are deliberately **not** part of the history cloud sync, so a
  * 1.x device never has to understand a format it does not know.
  */
+/**
+ * Row colours for the panel. Ids only: the hex values live in the stylesheet, so
+ * the same list serves the native menu (labels), the stored file (ids) and the
+ * CSS (palette) without a second source of truth.
+ */
+export const SNIPPET_COLORS = [
+  { id: 'red', label: 'Red' },
+  { id: 'orange', label: 'Orange' },
+  { id: 'amber', label: 'Amber' },
+  { id: 'green', label: 'Green' },
+  { id: 'teal', label: 'Teal' },
+  { id: 'blue', label: 'Blue' },
+  { id: 'violet', label: 'Violet' },
+  { id: 'pink', label: 'Pink' }
+] as const;
+
+export type SnippetColorId = (typeof SNIPPET_COLORS)[number]['id'];
+
+const SNIPPET_COLOR_IDS = new Set<string>(SNIPPET_COLORS.map((color) => color.id));
+
+/** True for a colour this version knows; anything else is dropped on load. */
+export function isSnippetColorId(value: unknown): value is SnippetColorId {
+  return typeof value === 'string' && SNIPPET_COLOR_IDS.has(value);
+}
+
 export interface Snippet {
   id: string;
   /** First line of the text, whitespace-collapsed and capped. */
@@ -15,6 +40,8 @@ export interface Snippet {
   updatedAt: string;
   /** Label of the service the text came from, when it came from a tab. */
   source?: string;
+  /** Row colour chosen by the user; absent means the neutral default. */
+  color?: SnippetColorId;
 }
 
 /** Hard cap on one clip. Long model answers easily reach a few hundred KB. */
@@ -59,6 +86,7 @@ export interface CreateSnippetInput {
   id: string;
   text: string;
   source?: string;
+  color?: SnippetColorId;
   now?: Date;
 }
 
@@ -77,7 +105,8 @@ export function createSnippet(input: CreateSnippetInput): Snippet | undefined {
     text,
     createdAt: stamp,
     updatedAt: stamp,
-    ...(source ? { source } : {})
+    ...(source ? { source } : {}),
+    ...(isSnippetColorId(input.color) ? { color: input.color } : {})
   };
 }
 
@@ -115,7 +144,8 @@ export function normalizeSnippets(raw: unknown): Snippet[] {
       updatedAt: value.updatedAt,
       ...(typeof value.source === 'string' && value.source.trim()
         ? { source: value.source.trim() }
-        : {})
+        : {}),
+      ...(isSnippetColorId(value.color) ? { color: value.color } : {})
     });
   }
   // Newest first, and bounded, so the panel and the file stay small.
@@ -124,15 +154,4 @@ export function normalizeSnippets(raw: unknown): Snippet[] {
     .slice(0, MAX_SNIPPETS);
 }
 
-/**
- * Text handed to another service. With provenance on, the receiving model can
- * tell that it is looking at somebody else's answer, which keeps relayed
- * prompts honest; the author can switch it off with a context-menu checkbox.
- */
-export function composeRelayText(text: string, source: string | undefined, withProvenance: boolean): string {
-  const body = cleanClipText(text);
-  if (!body) return '';
-  const label = source?.trim();
-  if (!withProvenance || !label) return body;
-  return `From ${label}:\n\n${body}`;
-}
+

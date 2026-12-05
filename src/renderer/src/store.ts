@@ -5,8 +5,7 @@ import type {
   HistoryReport,
   HistoryStats
 } from '@shared/history';
-import type { LiveClip } from '@shared/live-capture';
-import type { Snippet } from '@shared/snippets';
+import type { Snippet, SnippetColorId } from '@shared/snippets';
 import type { SyncStatus } from '@shared/sync';
 import type { AppState, Preferences, ServiceTab } from '@shared/types';
 import { create } from 'zustand';
@@ -40,8 +39,7 @@ export function defaultPreferences(): Preferences {
     historyBackfillEnabled: false,
     syncFolder: '',
     syncEnabled: false,
-    fullDiskAccessNoticeHidden: false,
-    relayProvenance: true
+    fullDiskAccessNoticeHidden: false
   };
 }
 
@@ -61,14 +59,16 @@ function initialQueueOpen(): boolean {
   }
 }
 
-/** The right panel holds two views: the index queue and the clips (2.0). */
-export type RightPanelTab = 'queue' | 'clips';
+/** The right panel holds two views: the index queue and the saved snippets. */
+export type RightPanelTab = 'queue' | 'snippets';
 
 const PANEL_TAB_KEY = 'allai.panel-tab';
 
 function initialPanelTab(): RightPanelTab {
   try {
-    return localStorage.getItem(PANEL_TAB_KEY) === 'clips' ? 'clips' : 'queue';
+    // "clips" is what 2.0 betas stored before the live-capture view was removed.
+    const stored = localStorage.getItem(PANEL_TAB_KEY);
+    return stored === 'snippets' || stored === 'clips' ? 'snippets' : 'queue';
   } catch {
     return 'queue';
   }
@@ -101,9 +101,10 @@ interface AppStore {
   queueOpen: boolean;
   panelTab: RightPanelTab;
   snippets: Snippet[];
-  liveClips: LiveClip[];
   /** Snippet whose title is being edited inline; set from the clip menu. */
   clipRename?: string;
+  /** Snippet row that should pulse once, right after it was saved. */
+  highlightSnippet?: string;
   indexConfirmOpen: boolean;
   historyReport: HistoryReport | null;
 
@@ -142,11 +143,11 @@ interface AppStore {
   /** Show the right panel with a specific view in front. */
   openPanel: (tab: RightPanelTab) => void;
   setSnippets: (snippets: Snippet[]) => void;
-  setLiveClips: (clips: LiveClip[]) => void;
+  setHighlightSnippet: (id?: string) => void;
   refreshSnippets: () => Promise<void>;
-  refreshLiveClips: () => Promise<void>;
   setClipRename: (id?: string) => void;
   renameSnippet: (id: string, title: string) => Promise<void>;
+  setSnippetColor: (id: string, color: SnippetColorId | null) => Promise<void>;
   addClipFromClipboard: () => Promise<void>;
   setIndexConfirmOpen: (open: boolean) => void;
   setHistoryReport: (report: HistoryReport | null) => void;
@@ -203,13 +204,13 @@ export const useAppStore = create<AppStore>((set, get) => ({
   queueOpen: initialQueueOpen(),
   panelTab: initialPanelTab(),
   snippets: [],
-  liveClips: [],
   clipRename: undefined,
+  highlightSnippet: undefined,
   indexConfirmOpen: false,
   historyReport: null,
 
   bootstrap: async () => {
-    const [state, preferences, downloads, historyStats, historyProgress, historyQueue, syncStatus, snippets, liveClips] = await Promise.all([
+    const [state, preferences, downloads, historyStats, historyProgress, historyQueue, syncStatus, snippets] = await Promise.all([
       window.allai.getState(),
       window.allai.getPreferences(),
       window.allai.getDownloads(),
@@ -217,11 +218,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
       window.allai.getHistoryProgress(),
       window.allai.getHistoryQueue(),
       window.allai.getSyncStatus(),
-      window.allai.getSnippets(),
-      window.allai.getLiveClips()
+      window.allai.getSnippets()
     ]);
     get().applyState(state);
-    set({ preferences, downloads, historyStats, historyProgress, historyQueue, syncStatus, snippets, liveClips, isReady: true });
+    set({ preferences, downloads, historyStats, historyProgress, historyQueue, syncStatus, snippets, isReady: true });
   },
 
   applyState: (state) => {
@@ -318,16 +318,11 @@ export const useAppStore = create<AppStore>((set, get) => ({
     get().setQueueOpen(true);
   },
   setSnippets: (snippets) => set({ snippets }),
-  setLiveClips: (liveClips) => set({ liveClips }),
+  setHighlightSnippet: (highlightSnippet) => set({ highlightSnippet }),
 
   refreshSnippets: async () => {
     const snippets = await window.allai.getSnippets();
     set({ snippets });
-  },
-
-  refreshLiveClips: async () => {
-    const liveClips = await window.allai.getLiveClips();
-    set({ liveClips });
   },
 
   setClipRename: (clipRename) => set({ clipRename }),
@@ -335,6 +330,11 @@ export const useAppStore = create<AppStore>((set, get) => ({
   renameSnippet: async (id, title) => {
     await window.allai.renameSnippet(id, title);
     set({ snippets: await window.allai.getSnippets(), clipRename: undefined });
+  },
+
+  setSnippetColor: async (id, color) => {
+    await window.allai.setSnippetColor(id, color);
+    set({ snippets: await window.allai.getSnippets() });
   },
 
   addClipFromClipboard: async () => {

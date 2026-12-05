@@ -7,7 +7,7 @@ import type { BrowserSignInResult } from '@shared/ipc';
 
 vi.mock('./safari-cookies', () => ({ readSafariCookies: vi.fn() }));
 
-import { compileSessionCookiePattern, importSafariGoogleSession, importSafariSessionNow, readSafariGoogleSession, readSafariGoogleState, watchSafariSession } from './browser-sign-in';
+import { compileSessionCookiePattern, importSafariGoogleSession, importSafariSessionNow, probeSession, readSafariGoogleSession, readSafariGoogleState, sessionCookieFingerprint, watchSafariSession } from './browser-sign-in';
 import { readSafariCookies } from './safari-cookies';
 
 const read = vi.mocked(readSafariCookies);
@@ -130,6 +130,40 @@ describe('watchSafariSession', () => {
     });
 
     await expect(result.promise).resolves.toMatchObject({ state: 'imported', imported: 2 });
+    expect(writes.some((details) => details.name === '__Secure-next-auth.session-token.0')).toBe(true);
+  });
+
+  it('waits for a different session when the current one was already rejected', async () => {
+    // ChatGPT kept "session expired": the same Safari token was imported on
+    // every attempt, so the watch has to ignore it and wait for a real login.
+    const stale = [cookie('oai-did'), cookie('__Secure-next-auth.session-token.0', 'OLD')];
+    read.mockReturnValue({ cookies: stale, path: '/tmp/x' });
+
+    const { session, writes } = fakeSession();
+    const onDone = vi.fn();
+
+    const stop = watchSafariSession({
+      tabId: 't',
+      host: 'chatgpt.com',
+      session,
+      requireNewSession: true,
+      pollMs: 5,
+      deadlineMs: 500,
+      onDone
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(onDone).not.toHaveBeenCalled();
+    expect(writes).toHaveLength(0);
+
+    read.mockReturnValue({
+      cookies: [cookie('oai-did'), cookie('__Secure-next-auth.session-token.0', 'FRESH')],
+      path: '/tmp/x'
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    stop();
+
+    expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ state: 'imported' }));
     expect(writes.some((details) => details.name === '__Secure-next-auth.session-token.0')).toBe(true);
   });
 
@@ -445,5 +479,54 @@ describe('importSafariGoogleSession', () => {
 
     await expect(importSafariGoogleSession(session, [])).resolves.toBe(0);
     expect(writes).toHaveLength(1);
+  });
+});
+
+describe('sessionCookieFingerprint', () => {
+  const pattern = compileSessionCookiePattern();
+
+  it('is the same for one login with or without an expiry', () => {
+    const session = { ...cookie('__Secure-next-auth.session-token.0', 'JWT') };
+    delete session.expirationDate;
+    expect(sessionCookieFingerprint([session], pattern))
+      .toBe(sessionCookieFingerprint([cookie('__Secure-next-auth.session-token.0', 'JWT')], pattern));
+  });
+
+  it('ignores cookies that are not the session and changes with the token', () => {
+    const base = [cookie('oai-did', 'device'), cookie('__Secure-next-auth.session-token.0', 'OLD')];
+    const fresh = [cookie('oai-did', 'device'), cookie('__Secure-next-auth.session-token.0', 'NEW')];
+    expect(sessionCookieFingerprint([cookie('oai-did', 'device')], pattern)).toBe('');
+    expect(sessionCookieFingerprint(base, pattern)).not.toBe(sessionCookieFingerprint(fresh, pattern));
+    expect(sessionCookieFingerprint(base, pattern)).toBe(sessionCookieFingerprint([
+      cookie('oai-did', 'device'),
+      cookie('__Secure-next-auth.session-token.0', 'OLD')
+    ], pattern));
+  });
+});
+
+describe('probeSession', () => {
+  const withAnswer = (body: unknown, status = 200): Session => ({
+    fetch: async () => new Response(JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json' }
+    })
+  } as unknown as Session);
+
+  it('reads a user in the answer as a live login', async () => {
+    await expect(probeSession(withAnswer({ user: { email: 'a@b.c' } }), 'https://chatgpt.com/api/auth/session'))
+      .resolves.toBe('signed-in');
+  });
+
+  it('reads an empty answer as signed out', async () => {
+    await expect(probeSession(withAnswer({}), 'https://chatgpt.com/api/auth/session'))
+      .resolves.toBe('signed-out');
+  });
+
+  it('stays unknown on a non-JSON answer, an error status or a thrown request', async () => {
+    const html = { fetch: async () => new Response('<html>blocked</html>', { status: 403 }) } as unknown as Session;
+    const broken = { fetch: async () => { throw new Error('offline'); } } as unknown as Session;
+    await expect(probeSession(html, 'https://chatgpt.com/api/auth/session')).resolves.toBe('unknown');
+    await expect(probeSession(broken, 'https://chatgpt.com/api/auth/session')).resolves.toBe('unknown');
+    await expect(probeSession({} as Session, 'https://chatgpt.com/api/auth/session')).resolves.toBe('unknown');
   });
 });

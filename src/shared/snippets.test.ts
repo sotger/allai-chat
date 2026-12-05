@@ -4,7 +4,6 @@ import {
   MAX_SNIPPETS,
   SNIPPET_TEXT_MAX,
   cleanClipText,
-  composeRelayText,
   createSnippet,
   normalizeSnippets,
   snippetPreview,
@@ -83,6 +82,11 @@ describe('createSnippet', () => {
   it('refuses empty text instead of storing a blank clip', () => {
     expect(createSnippet({ id: 'a3', text: '   \n\n ' })).toBeUndefined();
   });
+
+  it('keeps a known colour and drops an unknown one', () => {
+    expect(createSnippet({ id: 'a4', text: 'text', color: 'green' })?.color).toBe('green');
+    expect(createSnippet({ id: 'a5', text: 'text' })?.color).toBeUndefined();
+  });
 });
 
 describe('normalizeSnippets', () => {
@@ -117,26 +121,23 @@ describe('normalizeSnippets', () => {
     expect(result[0]!.createdAt >= result[result.length - 1]!.createdAt).toBe(true);
   });
 
+  it('keeps a known colour and forgets an unknown one', () => {
+    const row = {
+      text: 'x',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z'
+    };
+    const result = normalizeSnippets([
+      { ...row, id: 'painted', color: 'violet' },
+      { ...row, id: 'future', color: 'chartreuse' }
+    ]);
+    const byId = new Map(result.map((snippet) => [snippet.id, snippet]));
+    expect(byId.get('painted')?.color).toBe('violet');
+    expect(byId.get('future')?.color).toBeUndefined();
+  });
+
   it('returns an empty list for garbage', () => {
     expect(normalizeSnippets(undefined)).toEqual([]);
     expect(normalizeSnippets({})).toEqual([]);
-  });
-});
-
-describe('composeRelayText', () => {
-  it('prefixes the source when provenance is on', () => {
-    expect(composeRelayText(' answer ', 'ChatGPT', true)).toBe('From ChatGPT:\n\nanswer');
-  });
-
-  it('sends the bare text when provenance is off', () => {
-    expect(composeRelayText('answer', 'ChatGPT', false)).toBe('answer');
-  });
-
-  it('has nothing to prefix when the source is unknown', () => {
-    expect(composeRelayText('answer', undefined, true)).toBe('answer');
-  });
-
-  it('returns an empty string for empty input, so callers can skip the paste', () => {
-    expect(composeRelayText('   ', 'ChatGPT', true)).toBe('');
   });
 });

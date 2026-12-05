@@ -4,6 +4,7 @@ import type { WebContents } from 'electron';
 
 import { historyId, looksLikeChatUrl } from '@shared/history';
 import type { ServiceTab } from '@shared/types';
+import { tabHistoryEnabled } from '@shared/tabs';
 
 import { harvestTitles } from './capture';
 import type { HistoryBackfill } from './backfill';
@@ -89,6 +90,7 @@ export class HistoryReconciler {
     // One service per cycle: the run itself takes minutes and must not compete
     // with a manual pass or with the user's own browsing.
     const candidates = tabs
+      .filter((tab) => tabHistoryEnabled(tab))
       .filter((tab) => force || Date.now() - (this.lastCheck.get(tab.id) ?? 0) > MIN_AGE_MS)
       .filter((tab) => Boolean(this.options.getContents(tab)))
       .sort((a, b) => (this.lastCheck.get(a.id) ?? 0) - (this.lastCheck.get(b.id) ?? 0));

@@ -13,8 +13,7 @@ describe('normalizePreferences', () => {
       historyBackfillEnabled: false,
       syncFolder: '',
       syncEnabled: false,
-      fullDiskAccessNoticeHidden: false,
-      relayProvenance: true
+      fullDiskAccessNoticeHidden: false
     });
   });
 
@@ -37,8 +36,7 @@ describe('normalizePreferences', () => {
       historyBackfillEnabled: true,
       syncFolder: '/Users/me/iCloud/ALLAI-CHAT',
       syncEnabled: true,
-      fullDiskAccessNoticeHidden: false,
-      relayProvenance: true
+      fullDiskAccessNoticeHidden: false
     });
   });
 
@@ -56,8 +54,7 @@ describe('normalizePreferences', () => {
       historyBackfillEnabled: false,
       syncFolder: '',
       syncEnabled: false,
-      fullDiskAccessNoticeHidden: false,
-      relayProvenance: true
+      fullDiskAccessNoticeHidden: false
     });
   });
 

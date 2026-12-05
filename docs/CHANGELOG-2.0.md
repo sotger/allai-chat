@@ -4,6 +4,76 @@ The 1.x changelog lives in `../CHANGELOG.md` and stays there. This file is for t
 2.0 line only: it is kept separate so that `main` and the `2.0` branch never fight
 over the top of the same file (see the branching section of the handoff).
 
+## Unreleased — 2026-11-30
+
+Changes made after the second beta test round.
+
+### Added
+
+- **Snippet colours.** Right-click a snippet → *Colour ▸* and pick one of eight
+  muted colours, or *None*. The row gets a soft tint, a coloured dot and a tinted
+  source sticker; the id is stored in `snippets/snippets.json` (`color`), and a
+  colour a future version does not know is dropped on load instead of breaking
+  the row.
+- **Hover viewer.** Resting the pointer on a snippet opens a read-only card next
+  to the cursor with the full text (scrollable and selectable), the title, the
+  source sticker, the character count and the date. The card opens to the right
+  of the cursor when there is room and flips to the left at the window edge, so
+  the right-hand panel cannot clip it. Escape or leaving the row closes it.
+
+### Removed
+
+- **Live clips.** *Capture the next answer as a clip*, the pulsing live cards and
+  the `Live` section of the right panel are gone (`src/shared/live-capture.ts`,
+  `src/main/live-clips.ts` and their tests deleted). The state machine was hard
+  to read and the detector only recognised the big chat services' *Stop
+  generating* labels. Saving a selection as a snippet stays.
+
+### Changed
+
+- **Nothing is added to relayed text.** The `From <service>:` prefix and the
+  `relayProvenance` preference are gone; the text arrives exactly as selected.
+  Where it came from is shown as a small service label on the snippet row in the
+  panel.
+- **The receiving service comes forward.** After text is pasted into a service
+  (from *Send selection to* or from a snippet) the app switches to that tab, so
+  the result is visible instead of a silent background edit. *All services*
+  leaves the active tab alone.
+- **Saving a snippet shows it.** *Save selection as snippet* (and ＋ from the
+  clipboard) opens the right panel on the Snippets view and pulses the new row
+  for a moment.
+- **The panel's second tab is now *Snippets*** (was *Clips*), `Cmd/Ctrl+Shift+L`
+  unchanged; the stored panel choice migrates.
+- **The source sticker is smaller and outlined.** The service label on a snippet
+  row is a 9 px pill with a 1 px border instead of plain dim text, so it reads as
+  metadata rather than a second line; with a snippet colour it takes that tint.
+- **Insertion is verified.** `broadcastPrompt` reads the composer back after
+  `insertText` and reports `confirmed` in `BroadcastResult`; a composer that
+  cannot be read is reported as unconfirmed rather than as success.
+
+### Fixed
+
+- **A rejected browser session is no longer imported again.** When a service
+  bounced to its sign-in page, the handoff re-imported the cookies the tab
+  already had — the same Safari session — so *Sign in* and *Reset login info*
+  both returned to *Your session expired*, and only a manual re-login in Safari
+  helped. The handoff now fingerprints the session cookies (hashed; values are
+  never logged) and, when Safari holds the login the service just rejected, or
+  the one a reset just dropped, it opens the service's sign-in page and waits for
+  a genuinely different session; a toast says what to do in Safari. For ChatGPT
+  the cookies are also checked once against `/api/auth/session`, so a dead token
+  is caught before the tab is bounced back to *Your session expired*; a probe
+  that cannot answer (no network, a Cloudflare page) falls back to the old
+  behaviour.
+- **A non-chat custom service is no longer indexed as conversations.** MVSEP, a
+  stem separator, showed its old separation jobs as "unread conversations" (18
+  rows titled *Demo*), because the harvester cannot tell a job list from a chat
+  list. `ServiceTab.historyEnabled` now defaults to **on for built-in chat
+  services and off for custom URLs**, and the tab context menu has
+  *Index this service’s history* to switch it either way. Turning it off removes
+  that tab's title-only rows — they carry no text, so nothing the user wrote is
+  lost.
+
 ## 2.0.0-beta.2 — 2026-11-27
 
 Fixes and polish from the first round of testing.

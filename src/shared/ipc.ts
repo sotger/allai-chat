@@ -7,8 +7,7 @@ import type {
   HistoryStats,
   ServerSearchHit
 } from './history';
-import type { LiveClip } from './live-capture';
-import type { Snippet } from './snippets';
+import type { Snippet, SnippetColorId } from './snippets';
 import type { DetectedSyncFolder, SyncStatus } from './sync';
 import type { AppState, Preferences, ProviderId, ServiceTab } from './types';
 
@@ -29,6 +28,11 @@ export interface BroadcastResult {
   submitted?: boolean;
   /** The service had a fresh conversation before the text was inserted. */
   startedNewChat?: boolean;
+  /**
+   * The composer was read back and contains the text. `false` means "could not
+   * confirm" (the editor was re-mounted or unreadable), not "nothing happened".
+   */
+  confirmed?: boolean;
 }
 
 export interface HistoryExportResult {
@@ -74,6 +78,11 @@ export interface CookiesImportRequest {
 
 /** Sent when the clip context menu asks the panel to open its inline rename. */
 export interface ClipRenameRequest {
+  id: string;
+}
+
+/** Sent after a selection or the clipboard was saved, so the panel can show it. */
+export interface SnippetFocusRequest {
   id: string;
 }
 
@@ -164,11 +173,9 @@ export interface StartHistoryIndexInput {
 }
 
 /**
- * Where a clip should go. The target is chosen in a native menu built by the
+ * Where a snippet should go. The target is chosen in a native menu built by the
  * main process, so the UI never has to render a service picker of its own.
  */
-export type ClipKind = 'snippet' | 'live';
-
 export interface ClipInsertResult {
   ok: boolean;
   tabId: string;
@@ -187,7 +194,7 @@ export type MenuAction =
   | 'downloads'
   | 'settings'
   | 'queue'
-  | 'clips'
+  | 'snippets'
   | 'next-tab'
   | 'prev-tab'
   | 'zoom-in'
@@ -275,19 +282,15 @@ export interface AllaiApi {
   getSnippets: () => Promise<Snippet[]>;
   addSnippet: (text: string, source?: string) => Promise<Snippet | null>;
   deleteSnippet: (id: string) => Promise<boolean>;
-  getLiveClips: () => Promise<LiveClip[]>;
-  startLiveClip: (tabId: string) => Promise<LiveClip | null>;
-  takeLiveClipNow: (id: string) => Promise<LiveClip | null>;
-  dismissLiveClip: (id: string) => Promise<void>;
-  /** Save a finished live clip as a permanent snippet. */
-  saveLiveClip: (id: string) => Promise<Snippet | null>;
-  /** Open the "paste into which service?" menu for a clip or a snippet. */
-  chooseClipTarget: (kind: ClipKind, id: string) => Promise<void>;
-  /** Right-click menu on a clip row: rename, copy, append, delete. */
-  showClipMenu: (kind: ClipKind, id: string) => Promise<void>;
+  /** Open the "paste into which service?" menu for a snippet. */
+  chooseClipTarget: (id: string) => Promise<void>;
+  /** Right-click menu on a snippet row: rename, copy, append, delete. */
+  showClipMenu: (id: string) => Promise<void>;
   /** New snippet from whatever is on the clipboard right now. */
   addClipFromClipboard: () => Promise<void>;
   renameSnippet: (id: string, title: string) => Promise<void>;
+  /** Paint a snippet row; `null` returns it to the neutral default. */
+  setSnippetColor: (id: string, color: SnippetColorId | null) => Promise<void>;
   /** Provider badges for native menus, drawn in the renderer at startup. */
   setMenuIcons: (icons: Record<string, string>) => Promise<void>;
   getDownloads: () => Promise<DownloadRecord[]>;
@@ -311,7 +314,8 @@ export interface AllaiApi {
   onPreferencesChanged: (listener: (preferences: Preferences) => void) => () => void;
   onDownloadsChanged: (listener: (downloads: DownloadRecord[]) => void) => () => void;
   onSnippetsChanged: (listener: (snippets: Snippet[]) => void) => () => void;
-  onLiveClipsChanged: (listener: (clips: LiveClip[]) => void) => () => void;
+  /** A snippet was just saved; show it in the panel. */
+  onSnippetFocusRequest: (listener: (request: SnippetFocusRequest) => void) => () => void;
   /** Short user-facing message from the main process (clip actions). */
   onNotice: (listener: (message: string) => void) => () => void;
   onClipRenameRequest: (listener: (request: ClipRenameRequest) => void) => () => void;
@@ -371,15 +375,11 @@ export const IPC_CHANNELS = {
   getSnippets: 'allai:get-snippets',
   addSnippet: 'allai:add-snippet',
   deleteSnippet: 'allai:delete-snippet',
-  getLiveClips: 'allai:get-live-clips',
-  startLiveClip: 'allai:start-live-clip',
-  takeLiveClipNow: 'allai:take-live-clip-now',
-  dismissLiveClip: 'allai:dismiss-live-clip',
-  saveLiveClip: 'allai:save-live-clip',
   chooseClipTarget: 'allai:choose-clip-target',
   showClipMenu: 'allai:show-clip-menu',
   addClipFromClipboard: 'allai:add-clip-from-clipboard',
   renameSnippet: 'allai:rename-snippet',
+  setSnippetColor: 'allai:set-snippet-color',
   setMenuIcons: 'allai:set-menu-icons',
   getDownloads: 'allai:get-downloads',
   cancelDownload: 'allai:cancel-download',
@@ -402,7 +402,7 @@ export const IPC_CHANNELS = {
   preferencesChanged: 'allai:event:preferences-changed',
   downloadsChanged: 'allai:event:downloads-changed',
   snippetsChanged: 'allai:event:snippets-changed',
-  liveClipsChanged: 'allai:event:live-clips-changed',
+  snippetFocusRequest: 'allai:event:snippet-focus-request',
   notice: 'allai:event:notice',
   clipRenameRequest: 'allai:event:clip-rename-request',
   googleSignInDone: 'allai:event:google-sign-in-done',

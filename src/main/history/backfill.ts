@@ -15,6 +15,7 @@ import {
   type HistorySummary
 } from '@shared/history';
 import type { ServiceTab } from '@shared/types';
+import { tabHistoryEnabled } from '@shared/tabs';
 
 import { captureScript, findListUrl, harvestTitles } from './capture';
 import type { HistoryStore } from './store';
@@ -161,6 +162,7 @@ export class HistoryBackfill {
     const activeId = this.options.getActiveTab()?.id;
     const tabs = this.options.getTabs()
       .filter((tab) => Boolean(this.options.getContents(tab)))
+      .filter((tab) => tabHistoryEnabled(tab))
       .sort((a, b) => (a.id === activeId ? -1 : b.id === activeId ? 1 : 0));
     if (tabs.length === 0) return this.finish({ error: 'No loaded services to index.' });
 

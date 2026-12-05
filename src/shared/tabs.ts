@@ -37,6 +37,18 @@ export function createServiceTab(options: CreateTabOptions): ServiceTab {
     partition: `persist:service-${options.id}`,
     color: provider.color,
     icon: provider.icon,
-    createdAt: (options.now ?? new Date()).toISOString()
+    createdAt: (options.now ?? new Date()).toISOString(),
+    // A custom URL is very often not a chat service (a stem separator, a music
+    // generator); its job list would be harvested as "conversations". Built-in
+    // providers are chat services, so they stay indexed.
+    historyEnabled: provider.id !== 'custom'
   };
+}
+
+/**
+ * Whether this tab feeds the local history index. Tabs saved before the flag
+ * existed have no value: built-in chat services stay on, custom URLs off.
+ */
+export function tabHistoryEnabled(tab: ServiceTab): boolean {
+  return tab.historyEnabled ?? tab.providerId !== 'custom';
 }

@@ -2479,11 +2479,11 @@ button {
   border: 1px solid var(--border);
 }
 
-/* ── Clips panel (2.0) ────────────────────────────────────────────────
-   The right panel hosts two views, so its header is a tab strip. The live
-   cards are the only place in the app that animates on purpose: a pulsing dot
-   means "the model is still writing", and the pulse *stopping* is what tells
-   the user the clip is ready. Ready cards are deliberately still. */
+/* ── Snippets panel (2.0) ─────────────────────────────────────────────
+   The right panel hosts two views, so its header is a tab strip. A snippet row
+   shows where its text came from as a small label on the row itself; the text
+   that is pasted into a service stays untouched. The only animation is a short
+   pulse on the row that was just saved, so it can be found in a long list. */
 .panel-tabs {
   display: flex;
   gap: 4px;
@@ -2516,12 +2516,6 @@ button {
   color: var(--text);
 }
 
-.queue-badge.live {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
 .clips-body {
   display: flex;
   flex: 1 1 auto;
@@ -2529,133 +2523,153 @@ button {
   min-height: 0;
 }
 
-.clips-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 0 10px 8px;
+/* Snippet rows: the title truncates, the source label never does. */
+.snippet-row .queue-row-title {
+  flex: 1 1 auto;
 }
 
-.clip-group-head {
-  cursor: default;
-}
-
-.clip-card {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 8px 10px;
-  border: 1px solid var(--card-border);
-  border-radius: 9px;
-  background: var(--card-bg);
-}
-
-.clip-card.ready {
-  border-color: var(--card-hover-border);
-  background: var(--card-hover-bg);
-}
-
-.clip-card-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.clip-dot {
+/* The service the text came from: a small sticker, smaller than the title and
+   outlined so it reads as metadata instead of a second line of text. */
+.snippet-source {
   flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.55);
-  animation: clip-pulse 1.4s ease-out infinite;
-}
-
-.clip-dot.streaming {
-  background: var(--success);
-  box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.5);
-  animation-duration: 0.9s;
-}
-
-/* Ready never pulses: stillness *is* the "you can paste this now" signal. */
-.clip-dot.ready {
-  background: var(--success);
-  box-shadow: none;
-  animation: none;
-}
-
-@keyframes clip-pulse {
-  0% { box-shadow: 0 0 0 0 currentColor; opacity: 1; }
-  70% { box-shadow: 0 0 0 6px transparent; opacity: 0.65; }
-  100% { box-shadow: 0 0 0 0 transparent; opacity: 1; }
-}
-
-.clip-source {
+  max-width: 45%;
   overflow: hidden;
-  color: var(--text);
-  font-size: calc(11.5px * var(--ui-scale));
-  font-weight: 700;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--border) 45%, var(--text-dim));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg) 50%, transparent);
+  color: var(--text-dim);
+  font-size: calc(9px * var(--ui-scale));
+  line-height: 14px;
+  letter-spacing: 0.03em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.clip-card-dismiss {
-  margin-left: auto;
-  padding: 0 3px;
-  border: 0;
-  background: transparent;
-  color: var(--text-dim);
-  font-size: calc(14px * var(--ui-scale));
-  line-height: 1;
-  cursor: pointer;
+/* Snippet colours. The ids are shared with the native menu and the stored
+   file; hex values live only here, and the tints below keep them quiet enough
+   to read the title on top in both themes. */
+.snippet-row[data-color='red'], .snippet-peek[data-color='red'] { --snippet-color: #ef4444; }
+.snippet-row[data-color='orange'], .snippet-peek[data-color='orange'] { --snippet-color: #f97316; }
+.snippet-row[data-color='amber'], .snippet-peek[data-color='amber'] { --snippet-color: #f59e0b; }
+.snippet-row[data-color='green'], .snippet-peek[data-color='green'] { --snippet-color: #22c55e; }
+.snippet-row[data-color='teal'], .snippet-peek[data-color='teal'] { --snippet-color: #14b8a6; }
+.snippet-row[data-color='blue'], .snippet-peek[data-color='blue'] { --snippet-color: #3b82f6; }
+.snippet-row[data-color='violet'], .snippet-peek[data-color='violet'] { --snippet-color: #8b5cf6; }
+.snippet-row[data-color='pink'], .snippet-peek[data-color='pink'] { --snippet-color: #ec4899; }
+
+.snippet-row[data-color] {
+  background: color-mix(in srgb, var(--snippet-color) 11%, transparent);
+  /* A hairline in the same hue keeps two rows of one colour from merging into
+     a single block, and matches the outlined sticker. */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--snippet-color) 20%, transparent);
 }
 
-.clip-card-dismiss:hover {
-  color: var(--close-hover-text);
+.snippet-row[data-color]:hover {
+  background: color-mix(in srgb, var(--snippet-color) 19%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--snippet-color) 34%, transparent);
 }
 
-.clip-state {
+.snippet-row[data-color] .queue-row-dot {
+  background: var(--snippet-color);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--snippet-color) 22%, transparent);
+}
+
+.snippet-row[data-color] .snippet-source,
+.snippet-peek[data-color] .snippet-source {
+  border-color: color-mix(in srgb, var(--snippet-color) 45%, var(--border));
+  color: color-mix(in srgb, var(--snippet-color) 65%, var(--text-muted));
+}
+
+/* Hover viewer: full snippet text next to the cursor, above the page area. */
+.snippet-peek {
+  --snippet-color: var(--border);
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 380px;
+  max-width: calc(100vw - 20px);
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--snippet-color) 40%, var(--card-border));
+  border-radius: 10px;
+  background: var(--modal-bg);
+  box-shadow: var(--modal-shadow);
+  color: var(--text);
+  user-select: text;
+  animation: snippet-peek-in 0.12s ease-out;
+}
+
+.snippet-peek-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.snippet-peek-title {
+  flex: 1 1 auto;
+  overflow: hidden;
+  color: var(--text);
+  font-size: calc(11.5px * var(--ui-scale));
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.snippet-peek-head .snippet-source {
+  max-width: 40%;
+}
+
+.snippet-peek-text {
+  max-height: 45vh;
+  overflow: auto;
+  padding-right: 2px;
   color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
   font-size: calc(10.5px * var(--ui-scale));
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.snippet-peek-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text-dim);
+  font-size: calc(9.5px * var(--ui-scale));
   font-variant-numeric: tabular-nums;
 }
 
-.clip-preview {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  color: var(--text-dim);
-  font-size: calc(10.5px * var(--ui-scale));
-  line-height: 1.45;
-  white-space: pre-wrap;
-  word-break: break-word;
+@keyframes snippet-peek-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
 }
 
-.clip-card.ready .clip-preview {
-  color: var(--text-muted);
+/* "It landed here": a short pulse on the row that was just saved. */
+.snippet-flash {
+  animation: snippet-flash 0.45s ease-out 3;
 }
 
-.clip-note {
-  color: var(--alarm-text);
-  font-size: calc(10px * var(--ui-scale));
-}
-
-.clip-actions {
-  display: flex;
-  gap: 6px;
-  padding: 0;
+@keyframes snippet-flash {
+  0%, 100% { background: transparent; }
+  50% { background: color-mix(in srgb, var(--accent) 26%, transparent); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .clip-dot {
+  .snippet-flash {
     animation: none;
-    opacity: 1;
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+
+  .snippet-peek {
+    animation: none;
   }
 }
 
-/* Clips toolbar: the filter plus "new from clipboard". */
+/* Snippets toolbar: the filter plus "new from clipboard". */
 .clips-tools {
   display: flex;
   align-items: center;

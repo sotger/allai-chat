@@ -83,14 +83,22 @@ export default function App() {
     useAppStore.getState().setDownloads(downloads);
   }), []);
 
-  // Clips (2.0): saved snippets arrive on change, live captures stream in while
-  // a model is still writing, and both talk to the user through the toast.
+  // Snippets (2.0): saved clips arrive on change and talk to the user through
+  // the toast. The old live-capture stream was removed: it was too opaque.
   useEffect(() => window.allai.onSnippetsChanged((snippets) => {
     useAppStore.getState().setSnippets(snippets);
   }), []);
 
-  useEffect(() => window.allai.onLiveClipsChanged((liveClips) => {
-    useAppStore.getState().setLiveClips(liveClips);
+  useEffect(() => window.allai.onSnippetFocusRequest(({ id }) => {
+    const store = useAppStore.getState();
+    // Bringing the panel forward is the point: the user just saved this text
+    // and has to see where it went. The row pulses for a moment so it can be
+    // found in a long list.
+    store.openPanel('snippets');
+    store.setHighlightSnippet(id);
+    window.setTimeout(() => {
+      if (useAppStore.getState().highlightSnippet === id) store.setHighlightSnippet(undefined);
+    }, 1600);
   }), []);
 
   useEffect(() => window.allai.onNotice((message) => {
@@ -99,8 +107,8 @@ export default function App() {
 
   useEffect(() => window.allai.onClipRenameRequest(({ id }) => {
     const store = useAppStore.getState();
-    // The editor lives in the Clips view, so that is what has to be on screen.
-    store.openPanel('clips');
+    // The editor lives in the Snippets view, so that is what has to be on screen.
+    store.openPanel('snippets');
     store.setClipRename(id);
   }), []);
 
@@ -238,8 +246,8 @@ export default function App() {
           store.setPanelTab('queue');
           store.toggleQueue();
           break;
-        case 'clips':
-          store.openPanel('clips');
+        case 'snippets':
+          store.openPanel('snippets');
           break;
         case 'zoom-in':
           if (tabId) store.setZoom(tabId, (store.runtime[tabId]?.zoom ?? 0) + 0.5);
