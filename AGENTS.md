@@ -4,6 +4,12 @@ Electron-приложение для macOS: несколько AI-сервисо
 изолированные сессии, релей выделенного текста между вкладками, панель сниппетов.
 Линия 2.0 живёт в ветке `2.0`; `main` — релизная линия 1.9.x.
 
+## Harness
+
+Правила общие для DSH и opencode. Где имена инструментов различаются, указаны оба
+варианта: DSH — `bash`, `mcp__playwright__load_tools`, `cua_run_code`; opencode —
+`shell`, `playwright_*` (через Code Mode), без `cua_run_code`.
+
 ## Команды
 
 - `npm run dev` — dev-режим (Electron + Vite)
@@ -35,8 +41,8 @@ Electron-приложение для macOS: несколько AI-сервисо
 
 - Снимок состояния: `~/Documents/deepseek-harness/default-workspace/handoffs/allai-chat_state.md`,
   не больше 120 строк.
-- Архив: `.../handoffs/archive/allai-chat_opencode-readme.txt` (~168 КБ, 2800+ строк).
-  Целиком не читать — только нужную секцию или точечный поиск.
+- Архив: `~/Documents/deepseek-harness/default-workspace/handoffs/archive/allai-chat_opencode-readme.txt`
+  (~168 КБ, 2800+ строк). Целиком не читать — только нужную секцию или точечный поиск.
 - История живёт в git, архиве и поиске по прошлым сессиям, а не в снимке.
 
 ## Ритуалы сессии
@@ -55,9 +61,9 @@ Electron-приложение для macOS: несколько AI-сервисо
 
 Один шаг сбора данных, без исследования. В одном ответе вызови параллельно:
 
-1. `read` файла `handoffs/allai-chat_state.md` (limit 200).
+1. `read` файла `~/Documents/deepseek-harness/default-workspace/handoffs/allai-chat_state.md` (limit 200).
 2. `read` файла `~/Developer/allai-chat/AGENTS.md` — только если его нет в инструкциях.
-3. `bash`:
+3. `shell` (в DSH — `bash`):
 
 ```sh
 cd ~/Developer/allai-chat || exit 1
@@ -75,7 +81,7 @@ echo "== 1x"; /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "/A
 
 ### Финиш («заканчиваем»)
 
-1. Один `bash` со всеми фактами:
+1. Один `shell` (в DSH — `bash`) со всеми фактами:
 
 ```sh
 cd ~/Developer/allai-chat || exit 1
@@ -87,7 +93,7 @@ echo "== junk"; git status --porcelain | grep '^??' || true; ls -d .playwright-m
 ```
 
 2. Если менялись `src/**`, `package.json`, `electron.vite.config.ts` или
-   `scripts/**` — один `bash`: `npm --prefix ~/Developer/allai-chat run typecheck`,
+   `scripts/**` — один `shell`: `npm --prefix ~/Developer/allai-chat run typecheck`,
    затем `npm --prefix ~/Developer/allai-chat test`. Иначе пропусти и скажи.
 3. Если менялось пользовательское поведение — допиши `docs/CHANGELOG-2.0.md`.
 4. Коммит — только при «с коммитом»: `git add -A` и осмысленное сообщение. Пуш —
@@ -99,11 +105,16 @@ echo "== junk"; git status --porcelain | grep '^??' || true; ls -d .playwright-m
 
 ## Отладка UI
 
-- Веб-флоу (логины, редиректы, 400): Playwright MCP. Инструменты браузера работают
-  в режиме on-demand: сначала вызови `mcp__playwright__load_tools` и загрузи нужные,
-  потом действуй. Смотреть console и network, скриншоты у пользователя не запрашивать.
-- Само приложение (Electron): Computer Use (`cua_run_code`), приложение
-  `ALLAI-CHAT 2.0`.
+- Веб-флоу (логины, редиректы, 400): Playwright MCP. Смотреть console и network,
+  скриншоты у пользователя не запрашивать.
+  - DSH: инструменты работают on-demand — сначала `mcp__playwright__load_tools`,
+    затем нужные.
+  - opencode: инструменты уже доступны как `playwright_*` (или через Code Mode);
+    отдельный `load_tools` не нужен.
+- Само приложение (Electron), `ALLAI-CHAT 2.0`:
+  - DSH: Computer Use (`cua_run_code`).
+  - opencode: прямого Computer Use нет; использовать Playwright MCP для веб-части
+    и `osascript`/системные команды для окна Electron, либо автотесты.
 - Лог логинов: `~/Library/Application Support/ALLAI-CHAT 2.0/browser-sign-in.log`.
 
 ## Структура
