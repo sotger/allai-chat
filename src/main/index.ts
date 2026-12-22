@@ -87,11 +87,9 @@ if (process.env.ALLAI_USER_DATA_DIR) {
   app.setPath('userData', path.resolve(process.env.ALLAI_USER_DATA_DIR));
 }
 
-// 2.0 branch: the beta is a separate application. Its name decides the userData
-// folder ("Application Support/ALLAI-CHAT 2.0"), so launching it never touches
-// the 1.x profile, its logins or its Full Disk Access grant. 1.x keeps the plain
-// name — this one line is the only intentional difference between the branches.
-app.setName('ALLAI-CHAT 2.0');
+// Stable 2.0 uses the same name, bundle id and profile as 1.x: an update
+// replaces the old bundle and keeps tabs, preferences and logins.
+app.setName('ALLAI-CHAT');
 app.userAgentFallback = chromeUserAgent;
 
 const ISSUES_URL = 'https://github.com/sotger/allai-chat/issues';
@@ -316,11 +314,7 @@ function buildQueueSnapshot(): HistoryQueueSnapshot {
 function migrateLegacyData(): void {
   try {
     const appData = app.getPath('appData');
-    const current = app.getPath('userData');
-    // Only the 1.x profile is called "ALLAI-CHAT". The beta owns a separate
-    // "ALLAI-CHAT 2.0" folder and must not rename another app's data — that
-    // would hand 1.x's cookies to a folder it never reads and leave 2.0 empty.
-    if (path.basename(current) !== 'ALLAI-CHAT') return;
+    const current = path.join(appData, 'ALLAI-CHAT');
     const legacy = path.join(appData, 'allai-chat');
     // On case-insensitive filesystems both paths point at the same folder.
     if (!fs.existsSync(legacy) || fs.existsSync(current)) return;
@@ -2610,9 +2604,8 @@ function activateApp(): void {
   focusMainWindow();
   app.dock?.show();
   void new Promise<void>((resolve) => {
-    // The bundle id is per build line (the 2.0 beta uses its own), so fall back
-    // to the app name: either way this only pulls the window forward, and a
-    // failure here is never fatal.
+    // Pull the window forward by bundle id and fall back to the app name;
+    // either way this only brings the window forward and is never fatal.
     execFile('/usr/bin/osascript', ['-e', 'tell application id "com.allaichat.app" to activate'], (error) => {
       if (!error) return resolve();
       execFile('/usr/bin/osascript', ['-e', `tell application "${app.getName()}" to activate`], () => resolve());
@@ -2623,7 +2616,7 @@ function activateApp(): void {
 // ── App lifecycle ────────────────────────────────────────────────────
 app.whenReady().then(() => {
   app.setAboutPanelOptions({
-    // Follows productName, so the 2.0 beta shows its own name next to 1.x.
+    // Follows productName.
     applicationName: app.getName(),
     applicationVersion: app.getVersion(),
     version: `Electron ${process.versions.electron}`,

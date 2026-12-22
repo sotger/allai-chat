@@ -151,7 +151,7 @@ lists are not conversations.
 
 ## Fixed in 2.0
 
-The full list with dates lives in [`docs/CHANGELOG-2.0.md`](docs/CHANGELOG-2.0.md).
+The full list with dates lives in [`CHANGELOG.md`](CHANGELOG.md).
 The user-visible fixes in the current 2.0 build:
 
 - **A rejected browser session is not imported again.** Safari and Electron spell
@@ -178,9 +178,7 @@ The user-visible fixes in the current 2.0 build:
   hidden.
 - **Local services on different ports keep separate history rows**
   (`localhost:3000` and `localhost:4000` used to share one entry id).
-- **A window saved on a disconnected display reopens where it can be seen**, and
-  the 1.x → *ALLAI-CHAT* data-folder migration no longer runs inside the 2.0
-  profile.
+- **A window saved on a disconnected display reopens where it can be seen.**
 
 ## Install
 

@@ -117,8 +117,10 @@ configuration.
 
 ### Pre-releases and the update channel
 
-The 2.0 line is published from a branch (`2.0`) and its betas are **GitHub
-pre-releases**, which is what keeps them away from 1.x installations:
+Stable 2.0.0 was published from `main` (tag `v2.0.0`) with the 1.x identity, so
+existing installations update in place. The 2.0 betas were published from branch
+`2.0` as **GitHub pre-releases**, which is what kept them away from 1.x
+installations. The same rules apply to any future pre-release:
 
 - a tag containing a dash (`v2.0.0-beta.2`) sets
   `prerelease: contains(github.ref_name, '-')` in `.github/workflows/release.yml`,
@@ -126,14 +128,15 @@ pre-releases**, which is what keeps them away from 1.x installations:
 - GitHub's `releases/latest` — queried by the macOS fallback updater **and** by
   `electron-updater`'s `latest` channel — skips pre-releases and drafts, so 1.9.x
   never offers a beta;
-- `artifactName` is pinned to `ALLAI-CHAT-${version}-${arch}.${ext}` even though
-  the beta's `productName` is "ALLAI-CHAT 2.0": the macOS updater looks for
-  `ALLAI-CHAT-<version>-<arch>.zip` by name, so a future **stable** 2.0 can still
-  update itself. Do not let `productName` leak into the artifact name.
+- `artifactName` is pinned to `ALLAI-CHAT-${version}-${arch}.${ext}`: the macOS
+  updater looks for `ALLAI-CHAT-<version>-<arch>.zip` by name. Icons and product
+  names changed during the beta, but the artifact name did not, so a 1.x install
+  could move to stable 2.0. Do not let `productName` leak into the artifact name.
 
-The beta is a separate application (`appId com.allaichat.app.beta`), so it has its
-own Full Disk Access grant and its own copy of `latest-mac.yml` handling; a beta
-never replaces the 1.x bundle.
+The beta was a separate application (`appId com.allaichat.app.beta`), so it had
+its own Full Disk Access grant and its own copy of `latest-mac.yml` handling; a
+beta never replaced the 1.x bundle. Stable 2.0.0 retired that application and
+uses `com.allaichat.app` again.
 
 ## Windows code signing (optional)
 

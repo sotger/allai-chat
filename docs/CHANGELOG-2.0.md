@@ -4,9 +4,27 @@ The 1.x changelog lives in `../CHANGELOG.md` and stays there. This file is for t
 2.0 line only: it is kept separate so that `main` and the `2.0` branch never fight
 over the top of the same file (see the branching section of the handoff).
 
-## Unreleased — 2026-11-30
+## 2.0.0 — 2026-12-22
 
-Changes made after the second beta test round.
+First stable release of the 2.0 line. It replaces 1.9.2 as **ALLAI-CHAT** with
+the same bundle id (`com.allaichat.app`), profile
+(`Application Support/ALLAI-CHAT`) and icon, so an update installs over 1.x and
+keeps tabs, preferences and logins. The separate beta application
+(`ALLAI-CHAT 2.0`, `com.allaichat.app.beta`) is retired.
+
+The major additions of 2.0 since 1.9.2 — relay between services, snippets with
+colours and a hover viewer, service badges in the menus, and the media services —
+are listed in the 2.0.0-beta.2 and 2.0.0-beta.1 entries below.
+
+This section lists the changes made after the second beta test round.
+
+### Stable packaging
+
+- `productName` is **ALLAI-CHAT**, `appId` is `com.allaichat.app`, and the app
+  uses `build-resources/icon.png`; the beta icon and `--beta` build flag are no
+  longer used for stable builds.
+- The beta-only guard in `migrateLegacyData` is gone: the `allai-chat` →
+  `ALLAI-CHAT` profile migration runs again as in 1.x.
 
 ### Added
 
@@ -115,8 +133,7 @@ Changes made after the second beta test round.
 - **Local services on different ports keep separate history rows.**
   `canonicalHistoryUrl` dropped the port, so `localhost:3000` and `localhost:4000`
   shared an entry id and overwrote each other.
-- **A window saved on a disconnected display opens where it can be seen**, and
-  the 1.x → *ALLAI-CHAT* data-folder migration no longer runs in the 2.0 profile.
+- **A window saved on a disconnected display opens where it can be seen.**
 
 ## 2.0.0-beta.2 — 2026-11-27
 

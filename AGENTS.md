@@ -2,7 +2,7 @@
 
 Electron-приложение для macOS: несколько AI-сервисов в вертикальных вкладках,
 изолированные сессии, релей выделенного текста между вкладками, панель сниппетов.
-Линия 2.0 живёт в ветке `2.0`; `main` — релизная линия 1.9.x.
+Стабильная линия 2.0 живёт в `main`; ветка `2.0` — историческая бета-линия.
 
 ## Harness
 
@@ -16,7 +16,7 @@ Electron-приложение для macOS: несколько AI-сервисо
 - `npm run typecheck` — `tsc --noEmit`, обязателен перед любым коммитом
 - `npm test` — vitest, на 2026-12-01 было 198 тестов; один файл: `npx vitest run src/shared/tabs.test.ts`
 - `npm run build` — сборка без упаковки
-- `npm run dist:mac` — DMG + zip для arm64 → `dist-electron/ALLAI-CHAT-<version>-arm64.dmg`
+- `npm run dist:mac` — DMG + zip для архитектуры хоста → `dist-electron/ALLAI-CHAT-<version>-<arch>.dmg`
 - `npm run install:mac` — копирует собранное приложение в `/Applications`
 - `npm run release:mac` — бампает patch-версию, собирает и ставит (только по явной просьбе)
 
@@ -24,12 +24,12 @@ Electron-приложение для macOS: несколько AI-сервисо
 
 - Не коммитить, не пушить, не ставить теги и не публиковать релиз без явной
   просьбы в текущем сообщении.
-- Работать в текущей ветке (`2.0`); `main` не трогать для задач 2.0.
-- В системе два приложения: `ALLAI-CHAT.app` (1.9.x) и `ALLAI-CHAT 2.0.app`
-  (beta, `com.allaichat.app.beta`, свой профиль `Application Support/ALLAI-CHAT 2.0`).
-  Не перезаписывать 1.x.
-- Пользовательские изменения фиксировать в `docs/CHANGELOG-2.0.md` — это источник
-  правды по 2.0.
+- Рабочая ветка — `main` (стабильная линия 2.0.x); ветку `2.0` не трогать.
+- В системе одно приложение: `ALLAI-CHAT.app` (`com.allaichat.app`, профиль
+  `Application Support/ALLAI-CHAT`). Бета-бандл `ALLAI-CHAT 2.0.app`, если он ещё
+  установлен, — отдельный; стабильная сборка его не трогает.
+- Пользовательские изменения фиксировать в `CHANGELOG.md`; подробная история
+  бета-раундов 2.0 — в `docs/CHANGELOG-2.0.md`.
 - Тесты и typecheck должны оставаться зелёными; в отчёте указывать числа.
 - Не печатать содержимое куки, токенов и keychain; не логировать секреты.
 - Не запускать `npm install` / обновление зависимостей, если об этом не просили.
@@ -69,8 +69,7 @@ Electron-приложение для macOS: несколько AI-сервисо
 cd ~/Developer/allai-chat || exit 1
 echo "== git"; git status -sb; git log --oneline -3
 echo "== version"; node -p "require('./package.json').version"
-echo "== beta"; /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "/Applications/ALLAI-CHAT 2.0.app/Contents/Info.plist" 2>/dev/null || echo missing
-echo "== 1x"; /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "/Applications/ALLAI-CHAT.app/Contents/Info.plist" 2>/dev/null || echo missing
+echo "== app"; /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "/Applications/ALLAI-CHAT.app/Contents/Info.plist" 2>/dev/null || echo missing
 ```
 
 Потом ответь тремя блоками: где стоим; следующие шаги; расхождения. Код не трогай.
@@ -88,7 +87,7 @@ cd ~/Developer/allai-chat || exit 1
 git status --porcelain; echo "== diff"; git diff --stat
 echo "== log"; git log --oneline -3
 echo "== version"; node -p "require('./package.json').version"
-/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "/Applications/ALLAI-CHAT 2.0.app/Contents/Info.plist" 2>/dev/null || echo missing
+/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "/Applications/ALLAI-CHAT.app/Contents/Info.plist" 2>/dev/null || echo missing
 echo "== junk"; git status --porcelain | grep '^??' || true; ls -d .playwright-mcp 2>/dev/null; find . -maxdepth 1 \( -name '*.log' -o -name '*.dmg' \) 2>/dev/null
 ```
 
@@ -111,11 +110,11 @@ echo "== junk"; git status --porcelain | grep '^??' || true; ls -d .playwright-m
     затем нужные.
   - opencode: инструменты уже доступны как `playwright_*` (или через Code Mode);
     отдельный `load_tools` не нужен.
-- Само приложение (Electron), `ALLAI-CHAT 2.0`:
+- Само приложение (Electron), `ALLAI-CHAT`:
   - DSH: Computer Use (`cua_run_code`).
   - opencode: прямого Computer Use нет; использовать Playwright MCP для веб-части
     и `osascript`/системные команды для окна Electron, либо автотесты.
-- Лог логинов: `~/Library/Application Support/ALLAI-CHAT 2.0/browser-sign-in.log`.
+- Лог логинов: `~/Library/Application Support/ALLAI-CHAT/browser-sign-in.log`.
 
 ## Структура
 

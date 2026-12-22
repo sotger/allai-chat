@@ -85,6 +85,9 @@ finished — not as a standalone panel.
 
 ## 4. Beta-only packaging
 
+Historical: this describes the 2.0.0-beta.1/beta.2 pre-releases. Stable 2.0.0
+ships as **ALLAI-CHAT** with `com.allaichat.app` and the 1.x profile.
+
 The beta is a **separate application**, so it can sit next to 1.9.2:
 
 | | 1.x | 2.0 beta |

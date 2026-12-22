@@ -3,8 +3,7 @@
 // previous build of the same app name. User data (logins, tabs, window state)
 // lives in ~/Library/Application Support/<productName> and is preserved.
 //
-// The app name comes from `build.productName`, so on the `2.0` branch this
-// installs "ALLAI-CHAT 2.0.app" ALONGSIDE the 1.x bundle instead of over it.
+// The app name comes from `build.productName` ("ALLAI-CHAT").
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
